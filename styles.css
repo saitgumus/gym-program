@@ -180,11 +180,49 @@ section h4 {
 }
 
 .day-title {
-    margin-bottom: 1.5rem;
+    margin-bottom: 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 100%;
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    padding: 1rem 0;
+    text-align: left;
+    transition: all 0.3s ease;
+}
+
+.day-title:hover {
+    opacity: 0.8;
 }
 
 .day-title h2 {
     color: var(--primary-color);
+    margin: 0;
+    flex: 1;
+}
+
+.day-title.active h2 {
+    color: var(--secondary-color);
+}
+
+.collapse-icon {
+    font-size: 1.2rem;
+    color: var(--primary-color);
+    transition: transform 0.3s ease;
+    margin-left: 1rem;
+    flex-shrink: 0;
+}
+
+.day-title.active .collapse-icon {
+    color: var(--secondary-color);
+}
+
+.day-content-wrapper {
+    max-height: 0;
+    overflow: hidden;
+    transition: max-height 0.4s ease-out;
 }
 
 .day-title .subtitle {
@@ -418,6 +456,14 @@ footer .small {
 
     .workout-phase {
         padding: 1rem;
+    }
+
+    .day-title h2 {
+        font-size: 1.3rem;
+    }
+
+    .collapse-icon {
+        font-size: 1rem;
     }
 }
 
