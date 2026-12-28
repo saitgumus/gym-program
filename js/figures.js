@@ -28,10 +28,28 @@ const Figure = (() => {
   });
   const ped = i => { const w = i / 8 * 2 * Math.PI; return [118 + 13 * Math.cos(w), 144 + 13 * Math.sin(w)]; };
 
+  const sit = o => ({ h: [100, 132], t: -5, f: [140, 170], ...o }); // makinede oturuş
+  const inc = [[140, 168, -14], [126, 170, 0], [112, 170, 0], [94, 163, 35], [104, 158, 25], [128, 164, 0]].map(([x, y, a]) => [x, y - (x - 118) * .14, a - 8]);
+
   const M = {
+    chestpress: { kf: hold(sit({ a: [15, 14] }), sit({ a: [47, 8] })), prop: 'seat', lever: [104, 22] },
+    shoulderpress: { kf: hold(sit({ a: [17, -3] }), sit({ a: [8, -47] })), prop: 'seat', lever: [58, 62] },
+    latpull: { kf: hold(sit({ t: -3, a: [10, -47] }), sit({ t: -14, a: [17, -2] })), prop: 'latseat', eq: 'latbar' },
+    legext: { kf: hold(sit({ A: [106, 134], f: [133, 168], ft: 0 }), sit({ A: [106, 134], f: [171, 124], ft: -62 })), prop: 'seat', roll: 1 },
+    legcurl: { kf: hold(sit({ A: [106, 134], f: [171, 130], ft: -55 }), sit({ A: [106, 134], f: [122, 166], ft: 25 })), prop: 'seat', roll: -1 },
+    cablerow: { kf: hold(P({ h: [112, 103], t: 4, a: [48, 6], f: [122, 170], f2: [100, 170] }), P({ h: [112, 103], t: -4, a: [4, 25], f: [122, 170], f2: [100, 170] })), eq: 'cable', anchor: 76 },
+    pullthrough: { kf: hold(P({ h: [92, 110], t: 64, a: [-30, 37], n: -20 }), P({ a: [10, 46] })), eq: 'lowcable' },
+    pushdown: { kf: hold(P({ t: 8, a: [26, 7] }), P({ t: 8, a: [9, 47] })), eq: 'hicable' },
+    curl: { kf: hold(P({ a: [4, 47] }), P({ a: [21, 5] })), eq: 'db' },
+    dbrdl: { kf: hold(P({ a: [9, 47] }), P({ h: [92, 106], t: 66, a: [3, 48], n: -18 })), eq: 'db' },
+    splitsquat: { kf: hold(P({ h: [118, 105], a: [3, 47], f: [148, 170], f2: [84, 162], ft2: 55 }), P({ h: [116, 132], a: [3, 47], f: [148, 170], f2: [84, 162], ft2: 55 })), eq: 'db' },
+    inclinepress: { kf: hold({ h: [128, 140], t: -50, a: [0, -48], f: [170, 170] }, { h: [128, 140], t: -50, a: [13, -15], f: [170, 170] }), eq: 'db', prop: 'incbench' },
+    dbrow: { kf: hold(P({ h: [90, 110], t: 70, a: [0, 47], A2: [150, 140], f: [100, 170], f2: [84, 170], n: -15 }), P({ h: [90, 110], t: 70, a: [-18, 22], A2: [150, 140], f: [100, 170], f2: [84, 170], n: -15 })), eq: 'db', prop: 'sidebench' },
+    hipthrust: { kf: hold({ h: [118, 162], t: -55.6, A: [113, 149], f: [160, 170] }, { h: [126, 136], t: -90, n: 25, A: [122, 123], f: [160, 170] }), eq: 'db', prop: 'backbench' },
+    incline: { kf: gait(inc, p => [6 - Math.cos(p * 2 * Math.PI) * 17, 44], 98, 7), linear: 1, prop: 'treadmill' },
     airsquat: { kf: hold(P({ a: [12, 45] }), squat()) },
     backsquat: { kf: hold(P({ a: [-9, 1], R: 1, e: 1 }), squat({ a: [-9, 1], R: 1, e: 1 })), eq: 'bar' },
-    goblet: { kf: hold(P({ a: [17, 14], R: 1 }), squat({ t: 26, h: [96, 140], a: [17, 14], R: 1 })), eq: 'kbup' },
+    goblet: { kf: hold(P({ a: [17, 14], R: 1 }), squat({ t: 26, h: [96, 140], a: [17, 14], R: 1 })), eq: 'dbv' },
     thruster: { kf: [[0, squat({ t: 24, h: [96, 140], a: [15, 4] })], [.3, P({ a: [15, 0] })], [.48, P({ a: [3, -48] })], [.6, P({ a: [3, -48] })], [.78, P({ a: [15, 0] })]], eq: 'kbup' },
     bench: { kf: hold({ h: [130, 132], t: -90, a: [2, -48], f: [170, 170] }, { h: [130, 132], t: -90, a: [10, -17], f: [170, 170] }), eq: 'bar', prop: 'bench' },
     press: { kf: hold(P({ a: [14, -2] }), P({ a: [1, -48] })), eq: 'bar' },
@@ -151,12 +169,30 @@ const Figure = (() => {
       b += ln([64, 175], [208, 175], 6, K.iron) + ln([90, 103], [104, 174], 6, K.edge) + ln([118, 146], [184, 138], 6, K.edge) + ln([136, 172], o.w2, 4, K.edge) + ln([80, 101], [104, 101], 8, K.iron) + circ([118, 148], 8, K.edge);
       f += ln([140, 168], w, 4, K.iron) + circ(w, 4.5, K.iron);
     }
+    const post = (x, y) => ln([x, y], [x, 175], 7, K.iron);
+    if (m.prop === 'seat' || m.prop === 'latseat') {
+      if (m.prop === 'seat') b += `<rect x="28" y="60" width="24" height="116" rx="3" fill="${K.iron}"/>` + [0, 1, 2, 3, 4].map(i => ln([34, 112 + i * 12], [46, 112 + i * 12], 5, K.edge)).join('') + ln([82, 140], [78, 74], 9, K.iron);
+      else b += post(196, -14) + ln([110, -14], [196, -14], 7, K.iron) + circ([146, 128], 7, K.iron) + ln([146, 128], [194, 128], 5, K.edge);
+      b += `<rect x="76" y="141" width="50" height="8" rx="4" fill="${K.iron}"/>` + ln([98, 150], [98, 175], 7, K.edge);
+      if (m.lever) { b += ln(m.lever, w, 5, K.edge) + ln([40, 62], m.lever, 5, K.edge); f += circ(w, 5, K.iron); }
+      if (m.roll) { const q = o.ft * rad, p = [o.f[0] + Math.sin(q) * -2 + (m.roll > 0 ? 9 : -9) * Math.cos(q), o.f[1] - 7 + (m.roll > 0 ? 9 : -9) * Math.sin(q)]; b += ln([130, 140], p, 5, K.edge); f += circ(p, 7, K.iron); }
+    }
+    if (m.prop === 'incbench') b += ln([126, 153], [82, 116], 9, K.iron) + ln([126, 154], [152, 154], 9, K.iron) + ln([104, 138], [92, 175], 6, K.edge) + ln([140, 156], [140, 175], 6, K.edge);
+    if (m.prop === 'sidebench') b += ln([128, 149], [212, 149], 9, K.iron) + ln([140, 154], [140, 175], 6, K.edge) + ln([200, 154], [200, 175], 6, K.edge);
+    if (m.prop === 'backbench') b += ln([34, 150], [76, 150], 10, K.iron) + ln([40, 156], [40, 175], 6, K.edge) + ln([72, 156], [72, 175], 6, K.edge);
+    if (m.prop === 'treadmill') b += `<path d="M84 188L196 172" stroke="${K.iron}" stroke-width="9"/>` + ln([188, 170], [178, 88], 6, K.edge) + ln([164, 88], [188, 82], 8, K.iron);
+    if (m.eq === 'latbar') { b += ln([112, -14], w, 2, K.iron); f += circ(w, 5, K.iron); }
+    if (m.eq === 'lowcable') b += post(22, 20) + ln(w, [24, 158], 2.5, K.iron);
+    if (m.eq === 'hicable') { b += post(186, -14) + ln([160, -14], [186, -14], 6, K.iron) + ln([162, -12], w, 2.5, K.iron); f += circ(w, 4.5, K.iron); }
+    const bellAt = (p, v) => { const e = q => [p[0] + (v ? 0 : q), p[1] + (v ? q : 0)]; return ln(e(-9), e(9), 4, K.edge) + ln(e(-10), e(-7), 13, K.iron) + ln(e(7), e(10), 13, K.iron); };
+    if (m.eq === 'db') f += bellAt(w);
+    if (m.eq === 'dbv') f += bellAt([w[0] + 3, w[1] + 4], 1);
     if (m.eq === 'bar') { b += plate(w, 20); f += circ(w, 4, K.edge); }
     if (m.eq === 'stick') f += circ(w, 4.6, K.wood, `stroke="${K.wood2}" stroke-width="1.5"`);
     if (m.eq === 'kb') { const d = [w[0] - o.s[0], w[1] - o.s[1]], n = Math.hypot(...d) || 1; f += bell(w, [d[0] / n, d[1] / n]); }
     if (m.eq === 'kbup') f += bell([w[0] + 2, w[1] - 2], [.25, .97]);
     if (m.eq === 'band') f += ln(o.w, o.w2, 4, K.iron);
-    if (m.eq === 'cable') b += ln([222, 20], [222, 176], 7, K.iron) + ln(w, [222, 46], 3, K.iron);
+    if (m.eq === 'cable') b += ln([222, 20], [222, 176], 7, K.iron) + ln(w, [222, m.anchor || 46], 3, K.iron);
     if (m.eq === 'rings') { b += ln([124, -20], w, 2.5, K.iron); f += circ(w, 6.5, 'none', `stroke="${K.wood}" stroke-width="3.5"`); }
     if (m.eq === 'pullbar') { b += ln([62, -2], [62, 176], 6, K.edge) + ln([62, -2], [122, -2], 6, K.edge); f += circ(w, 5, K.iron); }
     return [b, f];

@@ -13,7 +13,7 @@ function buildSteps(day, short) {
     if (bi) add({ type: 'intro', b });
     if (b.type === 'seq' || b.type === 'rounds') for (let r = 1; r <= (b.rounds || 1); r++) for (const it of b.items.flatMap(sides)) add({ type: 'work', ...it, lead: LEAD, tag: b.rounds > 1 ? `Tur ${r}/${b.rounds}` : '' });
     if (b.type === 'sets') for (let s = 1; s <= b.sets; s++) {
-      add({ type: 'work', ex: b.ex, reps: b.reps, set: s, sets: b.sets, lead: LEAD, tag: `Set ${s}/${b.sets}` });
+      for (const it of sides({ ex: b.ex, reps: b.reps })) add({ type: 'work', ...it, set: s, sets: b.sets, lead: LEAD, tag: `Set ${s}/${b.sets}` });
       if (b.between && s < b.sets) add({ type: 'work', ...b.between, lead: LEAD, tag: 'Set arası' });
       add({ type: 'rest', secs: s < b.sets ? b.rest : 45, log: { ex: b.ex, set: s }, tag: `Set ${s}/${b.sets} bitti` });
     }

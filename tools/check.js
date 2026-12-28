@@ -2,7 +2,7 @@
 /* Programı denetler, sw.js sürümünü günceller, özet basar. --ci: yazmaz, sürüm eskiyse hata verir. */
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const root = path.join(__dirname, '..'), at = f => path.join(root, f);
-const { EX, PLAN, PROGRAM, buildSteps, estimate } = require('../js/engine.js'), { Figure } = require('../js/figure.js');
+const { EX, PLAN, PROGRAM, buildSteps, estimate } = require('../js/engine.js'), { Figure } = require('../js/figures.js');
 const errs = [], bad = (w, m) => errs.push(`${w}: ${m}`), pos = v => Number.isInteger(v) && v > 0;
 const TYPES = { seq: ['items'], rounds: ['rounds', 'items'], sets: ['ex', 'sets', 'reps', 'rest'], emom: ['rounds', 'items'], interval: ['rounds', 'on', 'off', 'items'], amrap: ['secs', 'items'], fortime: ['items'] };
 
@@ -10,7 +10,7 @@ for (const [id, e] of Object.entries(EX)) {
   for (const f of ['n', 'tr', 'm', 'x']) if (!e[f]) bad(`Hareket ${id}`, `${f} eksik`);
   if (!(e.tempo > 0)) bad(`Hareket ${id}`, 'tempo eksik');
   if (e.c?.length !== 3) bad(`Hareket ${id}`, 'c tam 3 ipucu olmalı');
-  if (!Figure.ids.includes(id) && !Figure.ids.includes(e.fig)) bad(`Hareket ${id}`, 'animasyon yok: figure.js içine ekle ya da fig ile benzerini göster');
+  if (!Figure.ids.includes(id) && !Figure.ids.includes(e.fig)) bad(`Hareket ${id}`, 'animasyon yok: figures.js içine ekle ya da fig ile benzerini göster');
   for (const a of e.alt || []) if (!EX[a]) bad(`Hareket ${id}`, `alt içinde bilinmeyen hareket: ${a}`);
 }
 for (const f of ['id', 'rev', 'name']) if (!PLAN[f]) bad('PLAN', `${f} eksik`);

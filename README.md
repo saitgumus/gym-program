@@ -1,6 +1,6 @@
 # Antrenman eşim
 
-4 günlük CrossFit programını adım adım yürüten kişisel antrenman uygulaması. Telefonda çalışır, ana ekrana eklenir, internet çekmese de açılır.
+Haftalık programını adım adım yürüten kişisel antrenman uygulaması. Telefonda çalışır, ana ekrana eklenir, internet çekmese de açılır.
 
 ## Neler yapar
 
@@ -41,10 +41,10 @@ Bu komut hataları bulur ve telefonun yeni sürümü almasını sağlar.
 | `js/plan.js` | Güncel program: günler, set ve tekrarlar |
 | `js/exercises.js` | Hareket kütüphanesi: ipuçları, tempo, sık hatalar |
 | `js/engine.js` | Programı adımlara çevirir |
-| `js/figure.js` | Hareket animasyonları |
+| `js/figures.js` | Hareket animasyonları |
 | `js/ui.js` | Ekranlar, sayaçlar, koç sesi, kayıt |
 | `sw.js` | Çevrimdışı önbellek |
-| `gym-program.md` | Programın ilk metni |
+| `gym-program.md` | İlk (CrossFit) programın metni, artık kullanılmıyor |
 
 Kayıtlar yalnızca o cihazın tarayıcısında durur. Ayarlar > Yedek bölümünden indirebilirsin.
 

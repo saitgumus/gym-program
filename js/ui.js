@@ -14,11 +14,13 @@
   const sigOf = (id, short) => digest(blocksOf(day(id), short));
   let db = blank();
   const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {}, fin = v => Number.isFinite(+v) ? +v : 0;
+  // ilk sürüm kayda gün adını yazmıyordu
+  const OLD = { d1: 'Full body güç', d2: 'Üst vücut ve core', d3: 'Alt vücut ve kondisyon', d4: 'Metcon günü' };
   function clean(raw) { // içe aktarılan dosya dahil her veriyi beklenen biçime indirir
     const o = blank(), r = obj(raw), s = obj(r.set);
     o.sessions = (Array.isArray(r.sessions) ? r.sessions : []).filter(x => x && !isNaN(new Date(x.at)) && x.day).map(x => ({
       // ad kayıtta durur: gün programdan çıksa da geçmiş okunur
-      at: +new Date(x.at), day: String(x.day), plan: String(x.plan || 'crossfit-1'), name: String(x.name || day(x.day)?.name || 'Antrenman'), extra: !!(x.extra ?? day(x.day)?.extra), short: !!x.short, secs: fin(x.secs), done: !!x.done, results: (Array.isArray(x.results) ? x.results : []).filter(q => q && q.name).map(q => ({ name: String(q.name), v: fin(q.v), kind: q.kind === 'time' ? 'time' : 'rounds', text: String(q.text), sig: q.sig ? String(q.sig) : '' })),
+      at: +new Date(x.at), day: String(x.day), plan: String(x.plan || 'crossfit-1'), name: String(x.name || day(x.day)?.name || OLD[x.day] || 'Antrenman'), extra: !!(x.extra ?? day(x.day)?.extra), short: !!x.short, secs: fin(x.secs), done: !!x.done, results: (Array.isArray(x.results) ? x.results : []).filter(q => q && q.name).map(q => ({ name: String(q.name), v: fin(q.v), kind: q.kind === 'time' ? 'time' : 'rounds', text: String(q.text), sig: q.sig ? String(q.sig) : '' })),
       feel: Object.fromEntries(Object.entries(obj(x.feel)).filter(([k, v]) => EX[k] && FEEL[v])),
       log: Object.fromEntries(Object.entries(obj(x.log)).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, v.filter(Boolean).map(q => ({ w: fin(q.w), r: fin(q.r) }))]))
     })).sort((a, b) => a.at - b.at);
@@ -43,10 +45,12 @@
   function nextDay() { const l = [...db.sessions].reverse().find(s => !s.extra && s.plan === PLAN.id); return l ? main[(main.findIndex(d => d.id === l.day) + 1) % main.length] : main[0]; }
   const monday = (d = new Date()) => { const m = new Date(d); m.setHours(0, 0, 0, 0); m.setDate(m.getDate() - (m.getDay() + 6) % 7); return m; };
   const lastLog = ex => { const s = [...db.sessions].reverse().find(x => x.log[ex]?.some(q => q.w > 0)); return s && { top: Math.max(...s.log[ex].map(q => q.w)), feel: s.feel[ex], sets: s.log[ex], at: s.at }; };
-  const stepOf = ex => ex === 'goblet' ? 2 : 2.5;
+  const stepOf = ex => EX[ex].step || 2.5;
+  const inPlan = new Set(PROGRAM.flatMap(d => d.blocks.flatMap(b => [b.ex, b.between?.ex, ...(b.items || []).map(i => i.ex)])).filter(Boolean));
   function advice(ex) { // geçen seferin hissine göre bugünün hedefi
     const l = lastLog(ex);
-    if (!l) return { w: EX[ex].load, why: 'İlk sefer: hafif başla, formuna odaklan. Ağırlığı set aralarında ayarlarsın.' };
+    if (!l) return { w: EX[ex].load, why: 'İlk sefer: hafif başla. Set bitince 2–3 tekrar daha yapabilecek gibi hissetmelisin, kiloyu ona göre ayarla.' };
+    if (l.feel === 'kolay' && l.top + stepOf(ex) > EX[ex].max) return { w: l.top, why: `${num(l.top)} kg kolay geldi ve salonda daha ağırı yok. 2 tekrar fazla yap ya da inişi 4 saniyeye uzat.` };
     if (l.feel === 'kolay') return { w: l.top + stepOf(ex), why: `Geçen sefer ${num(l.top)} kg kolay geldi, bugün biraz artıralım.` };
     if (l.feel === 'zor') return { w: l.top, why: `Geçen sefer ${num(l.top)} kg zordu. Aynı ağırlıkta kal, formu temizle.` };
     return { w: l.top, why: `Geçen sefer en yüksek ${num(l.top)} kg kaldırdın. Bugün de oradan devam.` };
@@ -87,7 +91,7 @@
 
   function describe(b) {
     const list = (b.items || []).map(it => ({ ...it, ex: swap(it.ex) })), row = it => [it.ex, b.type === 'interval' ? '' : amount(it) + (EX[it.ex].side ? ' (her taraf)' : '')];
-    if (b.type === 'sets') return { how: `${b.sets} set × ${b.reps} tekrar, arada ${b.rest} sn dinlenme`, rows: [[b.ex, `${b.sets}×${b.reps}`], ...(b.between ? [[b.between.ex, `${b.between.reps}, set arası`]] : [])] };
+    if (b.type === 'sets') return { how: `${b.sets} set × ${b.reps} tekrar, arada ${b.rest} sn dinlenme`, rows: [[b.ex, `${b.sets}×${b.reps}${EX[b.ex].side ? ' (her taraf)' : ''}`], ...(b.between ? [[b.between.ex, `${b.between.reps}, set arası`]] : [])] };
     const how = { seq: '', rounds: `${b.rounds} tur`, emom: 'Her dakika başında yeni hareket. Erken bitirirsen kalan süre senin.', interval: `${b.rounds} tur. ${b.on} sn çalış, ${b.off} sn dinlen.`, amrap: `${b.secs / 60} dakikada yapabildiğin kadar tur.`, fortime: 'Süre işliyor. Sırayla hepsini bitir.' }[b.type];
     return { how, rows: list.map(row) };
   }
@@ -103,16 +107,16 @@
         <div class="stage" data-loop="${d.fig}">${Figure.svg(d.fig, .5, EX[d.fig].n)}</div>
         <div class="go"><div class="seg" role="group" aria-label="Süre"><button data-short="0" aria-pressed="${!sh}">Tam, ${estimate(d, false)} dk</button><button data-short="1" aria-pressed="${sh}">Kısa, ${estimate(d, true)} dk</button></div>
         <button class="big" data-start="${d.id}">${ic('play')}Başla</button></div></div></section>
-      ${PLAN.note && db.seen !== PLAN.rev && db.sessions.length ? `<section class="band resume"><p><b>Program güncellendi.</b> ${PLAN.note}</p><button class="btn" data-seen>Tamam</button></section>` : ''}
+      ${PLAN.note && db.seen !== PLAN.id + PLAN.rev ? `<section class="band resume"><p>${PLAN.note}</p><button class="btn" data-seen>Tamam</button></section>` : ''}
       ${a ? `<section class="band resume"><p><b>${day(a.day).name}</b> yarım kaldı.</p><div class="two"><button class="btn" data-resume>Devam et</button><button class="btn ghost" data-drop>Sil</button></div></section>` : ''}
       <section class="band"><h2>${cnt >= main.length ? `Bu hafta tamam: ${cnt} antrenman` : `Bu hafta ${cnt}/${main.length} antrenman`}</h2>
         <ol class="week">${names.map((n, i) => { const x = new Date(m); x.setDate(m.getDate() + i); const s = wk.filter(q => new Date(q.at).toDateString() === x.toDateString()); return `<li class="${s.length ? (s.some(q => !q.extra) ? 'on' : 'soft') : ''} ${x.toDateString() === today ? 'now' : ''}"><span>${x.getDate()}</span>${n}</li>`; }).join('')}</ol></section>
       <section class="band"><h2>${PLAN.name}</h2><div class="days">${PROGRAM.map(x => `<button data-day="${x.id}" class="${x.extra ? 'ex' : ''}">${Figure.svg(x.fig, x.extra ? 0 : .45)}<span><b>${x.name}</b><small>${x.sub}</small></span><i>${estimate(x, sh)} dk</i></button>`).join('')}</div>
       <p class="hint">${PLAN.when ? `Önerilen günler: ${PLAN.when}. ` : ''}Karnında baskı ya da ağrı hissedersen dur ve hareketi hafiflet.</p></section>`;
     },
-    moves: () => `<header class="top"><h1>Hareketler</h1><p>Birine dokun, nasıl yapıldığını izle.</p></header><section class="band"><div class="lib">${Object.entries(EX).map(([id, e]) => `<button data-ex="${id}">${Figure.svg(id, .4)}<b>${e.n}</b><small>${e.tr}</small></button>`).join('')}</div></section>`,
+    moves: () => `<header class="top"><h1>Hareketler</h1><p>Birine dokun, nasıl yapıldığını izle.</p></header>${[['Programındakiler', true], ['Diğerleri', false]].map(([t, on]) => `<section class="band"><h2>${t}</h2><div class="lib">${Object.entries(EX).filter(([id]) => inPlan.has(id) === on).map(([id, e]) => `<button data-ex="${id}">${Figure.svg(id, .4)}<b>${e.n}</b><small>${e.tr}</small></button>`).join('')}</div></section>`).join('')}`,
     progress() {
-      const s = [...db.sessions].reverse(), lifts = Object.keys(EX).filter(k => EX[k].load && (lastLog(k) || PROGRAM.some(d => d.blocks.some(b => b.ex === k)))), w = db.weights, lw = w.at(-1);
+      const s = [...db.sessions].reverse(), lifts = Object.keys(EX).filter(k => EX[k].load && (lastLog(k) || inPlan.has(k))), w = db.weights, lw = w.at(-1);
       const total = s.reduce((t, x) => t + x.secs, 0);
       const chart = pts => { const v = pts.map(p => p.kg), lo = Math.min(...v) - .5, hi = Math.max(...v) + .5, t0 = pts[0].at, t1 = pts.at(-1).at, xy = pts.map(p => [4 + 92 * (t1 > t0 ? (p.at - t0) / (t1 - t0) : .5), 36 - 32 * (p.kg - lo) / (hi - lo)]); return `<svg class="line" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Kilo değişimi, ${num(v[0])} kilodan ${num(v.at(-1))} kiloya"><polyline points="${xy.map(p => p.join()).join(' ')}"/></svg><p class="ends"><span>${dfmt.format(t0)}, ${num(v[0])} kg</span><span>${dfmt.format(t1)}, ${num(v.at(-1))} kg</span></p>`; };
       return `<header class="top"><h1>İlerleme</h1><p>${s.length ? `${s.length} antrenman, toplam ${total >= 3600 ? num(total / 3600) + ' saat' : Math.round(total / 60) + ' dakika'}` : 'İlk antrenmanından sonra burası dolmaya başlar.'}</p></header>
@@ -126,7 +130,7 @@
       ${seg('voice', 'Koç sesi', [['koc', 'Konuşsun'], ['bip', 'Sadece bip'], ['sessiz', 'Sessiz']])}<button class="btn ghost" data-test>Sesi dene</button><p class="how" id="voicemsg"></p>
       ${seg('count', 'Tekrar sayımı', [['auto', 'Koç saysın'], ['tap', 'Ben dokunayım']])}
       <p class="how">Koç sayarken animasyonla aynı tempoda gidersin. Dokunmatik modda ekrana her dokunuş bir tekrar sayar.</p></section>
-      <section class="band"><h2>Ekipman yoksa</h2>${Object.entries(EX).filter(([, e]) => e.alt).map(([id, e]) => `<label class="pick" for="sw-${id}"><span>${e.n}</span><select id="sw-${id}" data-swap="${id}"><option value="">Olduğu gibi</option>${e.alt.map(a => `<option value="${a}" ${o.swap[id] === a ? 'selected' : ''}>${EX[a].n}</option>`).join('')}</select></label>`).join('')}</section>
+      <section class="band"><h2>Alet doluysa</h2>${Object.entries(EX).filter(([id, e]) => e.alt && inPlan.has(id)).map(([id, e]) => `<label class="pick" for="sw-${id}"><span>${e.n}</span><select id="sw-${id}" data-swap="${id}"><option value="">Olduğu gibi</option>${e.alt.map(a => `<option value="${a}" ${o.swap[id] === a ? 'selected' : ''}>${EX[a].n}</option>`).join('')}</select></label>`).join('')}</section>
       <section class="band"><h2>Yedek</h2><p class="how">Kayıtların sadece bu cihazda durur. Telefon değiştirmeden önce yedek al.</p><div class="two"><button class="btn" data-export>Yedeği indir</button><label class="btn ghost" for="imp">Yedekten yükle<input id="imp" type="file" accept="application/json,.json"></label></div><p id="impmsg" role="status"></p></section>`; }
   };
   function show(t = tab, keep) {
@@ -361,7 +365,7 @@
     if (d.start) { if (db.active && !confirm('Yarım kalan antrenman silinip yenisi başlayacak. Devam edilsin mi?')) return; return start(d.start); }
     if ('resume' in d) return start(db.active.day, db.active);
     if ('drop' in d) { if (confirm('Yarım kalan antrenman silinsin mi?')) { db.active = null; save(); show('today', true); } return; }
-    if ('seen' in d) { db.seen = PLAN.rev; save(); return show('today', true); }
+    if ('seen' in d) { db.seen = PLAN.id + PLAN.rev; save(); return show('today', true); }
     if ('close' in d) return sheet.close();
     if (d.q) { P.held = false; sheet.close(); if (d.q === 'save') return finish(false); if (d.q === 'drop') { db.active = null; save(); } else { db.active.total = P.total; db.active.blk = P.blk; save(); } return stop(); }
     if (d.lg) { const s = step().log, v = parseFloat($(`#lg-${d.lg}`).value.replace(',', '.')) || 0; return setLog(d.lg, v + d.d * (d.lg === 'w' ? stepOf(s.ex) : 1)); }

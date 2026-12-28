@@ -16,45 +16,59 @@
    k (ekran rengi): warm sarı, power / metcon / core kırmızı, cool yeşil
    short: "Kısa" sürümde değişen alanlar; short: 0 ise blok atlanır. extra: haftalık hedefe sayılmaz. */
 const stretch = (...ids) => ids.map(ex => ({ ex, secs: 25 }));
+const sets = (ex, n, reps, rest, note, short = { sets: 2 }) => ({ k: 'power', type: 'sets', name: EXNAME(ex), ex, sets: n, reps, rest, note, short });
+const EXNAME = ex => (typeof EX === 'undefined' ? require('./exercises.js').EX : EX)[ex].n;
+const warmup = (...items) => [
+  { k: 'warm', type: 'seq', name: 'Isınma', items: [{ ex: 'walk', secs: 240 }], short: { items: [{ ex: 'walk', secs: 180 }] } },
+  { k: 'warm', type: 'rounds', name: 'Isınma turları', rounds: 2, items, short: { rounds: 1 } }];
+const cardio = (secs, short) => ({ k: 'metcon', type: 'seq', name: 'Koşu bandı', note: 'Eğimle zorlaştır, koşmana gerek yok.', items: [{ ex: 'incline', secs }], short: { items: [{ ex: 'incline', secs: short }] } });
+const core = (...items) => ({ k: 'core', type: 'rounds', name: 'Core', rounds: 2, items, short: { rounds: 1 } });
+const cooldown = (...ids) => ({ k: 'cool', type: 'seq', name: 'Soğuma', items: stretch(...ids) });
+
 const PLAN = {
-  id: 'crossfit-1',
+  id: 'salon-1',
   rev: '2026-12-28',
-  name: 'CrossFit yağ yakma',
-  note: '',
-  when: 'Pazartesi, Çarşamba, Cuma, Cumartesi',
+  name: 'Kas koru, yağ yak',
+  note: 'Yeni programın site salonuna göre hazır. İlk 2 hafta Kısa sürümü yap, sonra Tam sürüme geç.',
+  when: 'Çarşamba, Perşembe, Cumartesi, Pazar. Evde bant günü Pazartesi, isteğe bağlı',
   days: [
-    { id: 'd1', name: 'Full body güç', sub: 'Squat, bench ve 12 dakikalık EMOM', fig: 'backsquat', blocks: [
-      { k: 'warm', type: 'seq', name: 'Isınma', items: [{ ex: 'row', secs: 300 }], short: { items: [{ ex: 'row', secs: 150 }] } },
-      { k: 'warm', type: 'rounds', name: 'Isınma turları', rounds: 3, items: [{ ex: 'airsquat', reps: 10 }, { ex: 'passthrough', reps: 10 }, { ex: 'glutebridge', reps: 10 }, { ex: 'catcow', reps: 10 }], short: { rounds: 1 } },
-      { k: 'power', type: 'sets', name: 'Back squat', ex: 'backsquat', sets: 4, reps: 6, rest: 75, between: { ex: 'pullapart', reps: 12 }, note: 'İlk set hafif. 3. ve 4. set orta-sert (RPE 7).', short: { sets: 2, between: null } },
-      { k: 'power', type: 'sets', name: 'Bench press', ex: 'bench', sets: 4, reps: 6, rest: 90, note: 'Son iki tekrarda formun bozulmasın.', short: { sets: 2 } },
-      { k: 'metcon', type: 'emom', name: 'EMOM 12', rounds: 4, items: [{ ex: 'row', cal: 12 }, { ex: 'kbswing', reps: 12 }, { ex: 'burpee', reps: 10 }], short: { rounds: 2, name: 'EMOM 6' } },
-      { k: 'cool', type: 'seq', name: 'Soğuma', items: [{ ex: 'walk', secs: 120 }, ...stretch('quad', 'hamstring', 'chest', 'shoulder')], short: { items: stretch('quad', 'hamstring', 'chest') } }] },
-    { id: 'd2', name: 'Üst vücut ve core', sub: 'Press, row ve 12 dakikalık AMRAP', fig: 'press', blocks: [
-      { k: 'warm', type: 'seq', name: 'Isınma', items: [{ ex: 'walk', secs: 300 }], short: { items: [{ ex: 'walk', secs: 150 }] } },
-      { k: 'warm', type: 'rounds', name: 'Isınma turları', rounds: 3, items: [{ ex: 'ringrow', reps: 10 }, { ex: 'facepull', reps: 10 }, { ex: 'hollow', secs: 10 }], short: { rounds: 1 } },
-      { k: 'power', type: 'sets', name: 'Strict press', ex: 'press', sets: 4, reps: 6, rest: 90, note: 'Bar ya da dumbbell. Karnın sıkı.', short: { sets: 2 } },
-      { k: 'power', type: 'sets', name: 'Bent-over row', ex: 'bentrow', sets: 4, reps: 8, rest: 90, note: 'Gövden sabit kalsın.', short: { sets: 2 } },
-      { k: 'core', type: 'rounds', name: 'Core', rounds: 3, items: [{ ex: 'deadbug', reps: 12 }, { ex: 'plank', secs: 20 }, { ex: 'sideplankdip', reps: 6 }], short: { rounds: 1 } },
-      { k: 'metcon', type: 'amrap', name: 'Upper & Engine', secs: 720, items: [{ ex: 'pushup', reps: 8 }, { ex: 'thruster', reps: 10 }, { ex: 'bike', cal: 12 }], short: { secs: 360 } },
-      { k: 'cool', type: 'seq', name: 'Soğuma', items: stretch('chest', 'shoulder', 'lat') }] },
-    { id: 'd3', name: 'Alt vücut ve kondisyon', sub: 'Deadlift, goblet squat ve Leg Burner', fig: 'deadlift', blocks: [
-      { k: 'warm', type: 'seq', name: 'Isınma', items: [{ ex: 'run', secs: 300 }], short: { items: [{ ex: 'run', secs: 150 }] } },
-      { k: 'warm', type: 'rounds', name: 'Isınma turları', rounds: 3, items: [{ ex: 'lunge', reps: 10 }, { ex: 'goodmorning', reps: 10 }, { ex: 'calfraise', reps: 10 }], short: { rounds: 1 } },
-      { k: 'power', type: 'sets', name: 'Deadlift', ex: 'deadlift', sets: 4, reps: 5, rest: 105, note: 'Önce form: orta ağırlık, bel yuvarlanmaz.', short: { sets: 3 } },
-      { k: 'power', type: 'sets', name: 'Goblet squat', ex: 'goblet', sets: 3, reps: 10, rest: 75, note: 'Nefesine dikkat et.', short: 0 },
-      { k: 'metcon', type: 'interval', name: 'Leg Burner', rounds: 5, on: 30, off: 30, items: [{ ex: 'stepup' }, { ex: 'kbswing' }, { ex: 'airsquat' }], short: { rounds: 2 } },
-      { k: 'cool', type: 'seq', name: 'Soğuma', items: stretch('hamstring', 'hip9090', 'child') }] },
-    { id: 'd4', name: 'Metcon günü', sub: '10 dakikalık EMOM ve chipper', fig: 'kbswing', blocks: [
-      { k: 'warm', type: 'seq', name: 'Isınma', items: [{ ex: 'bike', secs: 300 }], short: { items: [{ ex: 'bike', secs: 150 }] } },
-      { k: 'warm', type: 'rounds', name: 'Isınma turları', rounds: 3, items: [{ ex: 'walkout', reps: 8 }, { ex: 'ringrow', reps: 10 }, { ex: 'shouldertap', reps: 10 }], short: { rounds: 1 } },
-      { k: 'metcon', type: 'emom', name: 'EMOM 10', rounds: 5, items: [{ ex: 'burpee', reps: 10 }, { ex: 'row', cal: 14 }], short: { rounds: 3, name: 'EMOM 6' } },
-      { k: 'metcon', type: 'fortime', name: 'Chipper', note: 'Hedef 12–18 dakika. Gerektiğinde dur, formu bozma.', items: [{ ex: 'kbswing', reps: 40 }, { ex: 'stepup', reps: 30 }, { ex: 'pushup', reps: 20 }, { ex: 'pullup', reps: 10 }], short: { name: 'Yarım chipper', note: 'Yarı tekrar, aynı kalite.', items: [{ ex: 'kbswing', reps: 20 }, { ex: 'stepup', reps: 16 }, { ex: 'pushup', reps: 10 }, { ex: 'pullup', reps: 5 }] } },
-      { k: 'core', type: 'rounds', name: 'Core', rounds: 3, items: [{ ex: 'plank', secs: 20 }, { ex: 'birddog', reps: 10 }, { ex: 'sideplank', secs: 20 }], short: { rounds: 1 } },
-      { k: 'cool', type: 'seq', name: 'Soğuma', items: [{ ex: 'breath', secs: 216 }], short: { items: [{ ex: 'breath', secs: 96 }] } }] },
+    { id: 'ust1', name: 'Üst vücut: makine', sub: 'Göğüs, sırt ve omuz', fig: 'chestpress', blocks: [
+      ...warmup({ ex: 'passthrough', reps: 10 }, { ex: 'birddog', reps: 10 }),
+      sets('chestpress', 3, 10, 75, 'Son tekrarda 2–3 tekrarlık gücün kalmış olsun.'),
+      sets('latpull', 3, 10, 75, 'Yavaş bırak, asıl iş orada.'),
+      sets('shoulderpress', 2, 10, 75, 'Omzunda batma olursa ağırlığı düşür.', 0),
+      sets('cablerow', 3, 12, 60, 'Kablo göbek hizasında.'),
+      core({ ex: 'deadbug', reps: 12 }, { ex: 'plank', secs: 20 }),
+      cardio(480, 300), cooldown('chest', 'lat')] },
+    { id: 'alt1', name: 'Alt vücut: makine', sub: 'Ön ve arka bacak, kalça', fig: 'goblet', blocks: [
+      ...warmup({ ex: 'airsquat', reps: 10 }, { ex: 'glutebridge', reps: 10 }),
+      sets('goblet', 3, 10, 75, 'Dumbbell göğsünde dik dursun, üç saniyede in.'),
+      sets('legcurl', 3, 12, 60, 'Dönüşü yavaş yap.'),
+      sets('dbrdl', 3, 10, 75, 'Kilo olarak tek dumbbell ağırlığını yaz.', 0),
+      sets('legext', 2, 12, 60, 'Yukarıda bir an dur.'),
+      cardio(720, 420), cooldown('quad', 'hamstring')] },
+    { id: 'ust2', name: 'Üst vücut: serbest', sub: 'Dumbbell, kablo ve core', fig: 'dbrow', blocks: [
+      ...warmup({ ex: 'catcow', reps: 8 }, { ex: 'passthrough', reps: 10 }),
+      sets('inclinepress', 3, 10, 75, 'Kilo olarak tek dumbbell ağırlığını yaz.'),
+      sets('dbrow', 3, 10, 60, 'Önce sol, sonra sağ kol, ardından dinlen.'),
+      { k: 'power', type: 'rounds', name: 'Arka omuz', rounds: 2, items: [{ ex: 'facepull', reps: 15 }], short: 0 },
+      sets('curl', 2, 12, 45, 'Kilo olarak tek dumbbell ağırlığını yaz.', 0),
+      sets('pushdown', 2, 12, 45, 'Dirsekler sabit.', 0),
+      core({ ex: 'sideplank', secs: 20 }, { ex: 'birddog', reps: 10 }),
+      cardio(480, 300), cooldown('chest', 'shoulder')] },
+    { id: 'alt2', name: 'Alt vücut: kalça', sub: 'Tek bacak, kalça ve uzun yürüyüş', fig: 'splitsquat', blocks: [
+      ...warmup({ ex: 'glutebridge', reps: 10 }, { ex: 'goodmorning', reps: 10 }),
+      sets('splitsquat', 3, 8, 75, 'İlk hafta ağırlıksız yapabilirsin.'),
+      sets('pullthrough', 3, 12, 60, 'Hareket kalçadan, bel sabit.'),
+      sets('hipthrust', 3, 12, 60, 'Yukarıda iki saniye tut.', 0),
+      cardio(900, 480), cooldown('hip9090', 'child')] },
+    { id: 'ev', extra: 1, name: 'Evde bant', sub: 'Salonsuz tüm vücut', fig: 'pullapart', blocks: [
+      { k: 'warm', type: 'rounds', name: 'Isınma', rounds: 1, items: [{ ex: 'catcow', reps: 8 }, { ex: 'glutebridge', reps: 10 }] },
+      { k: 'power', type: 'rounds', name: 'Bant turu', rounds: 4, note: 'Şınav zorsa diz üstünde ya da elin kanepede yap.', items: [{ ex: 'bandrow', reps: 12 }, { ex: 'airsquat', reps: 12 }, { ex: 'pushup', reps: 8 }, { ex: 'pullapart', reps: 12 }, { ex: 'deadbug', reps: 10 }], short: { rounds: 2 } },
+      cooldown('chest', 'child')] },
     { id: 'rest', extra: 1, name: 'Aktif dinlenme', sub: 'Tempolu yürüyüş ve hafif mobilite', fig: 'walk', blocks: [
       { k: 'warm', type: 'seq', name: 'Yürüyüş', items: [{ ex: 'walk', secs: 1800 }], short: { items: [{ ex: 'walk', secs: 900 }] } },
       { k: 'cool', type: 'rounds', name: 'Mobilite', rounds: 2, items: [{ ex: 'catcow', reps: 8 }, { ex: 'passthrough', reps: 8 }, ...stretch('hip9090', 'chest', 'child')], short: { rounds: 1 } }] }
-    ]
+  ]
 };
 if (typeof module !== 'undefined') module.exports = { PLAN };
