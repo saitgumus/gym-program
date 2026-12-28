@@ -2,7 +2,7 @@
 /* Programı denetler, sw.js sürümünü günceller, özet basar. --ci: yazmaz, sürüm eskiyse hata verir. */
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const root = path.join(__dirname, '..'), at = f => path.join(root, f);
-const { EX, PLAN, PROGRAM, buildSteps, estimate } = require('../js/engine.js'), { Figure } = require('../js/figures.js'), { MEALS } = require('../js/meals.js');
+const { EX, PLAN, PROGRAM, buildSteps, estimate } = require('../js/engine.js'), { Figure } = require('../js/figures.js'), { FOODS, MENU } = require('../js/meals.js');
 const errs = [], bad = (w, m) => errs.push(`${w}: ${m}`), pos = v => Number.isInteger(v) && v > 0;
 const TYPES = { seq: ['items'], rounds: ['rounds', 'items'], sets: ['ex', 'sets', 'reps', 'rest'], emom: ['rounds', 'items'], interval: ['rounds', 'on', 'off', 'items'], amrap: ['secs', 'items'], fortime: ['items'] };
 
@@ -42,7 +42,11 @@ for (const d of PROGRAM) for (const short of [false, true]) {
     if (b.between) item(w, b.between);
   });
 }
-for (const m of MEALS) for (const o of m.opts) if (!o.id || !o.name || !pos(o.kcal) || !pos(o.p) || !o.items?.length || o.p * 4 > o.kcal) bad(`Öğün ${m.id}/${o.id}`, 'alan eksik ya da kalori/protein tutarsız');
+const foods = FOODS.flatMap(g => g.items), food = Object.fromEntries(foods.map(f => [f.id, f]));
+if (Object.keys(food).length !== foods.length) bad('Yemek', 'aynı id iki kez kullanılmış');
+for (const f of foods) if (!f.id || !f.n || !f.por || !pos(f.kcal) || !(f.p >= 0) || f.p * 4 > f.kcal) bad(`Yemek ${f.id}`, 'alan eksik ya da kalori/protein tutarsız');
+if (MENU.length !== 7) bad('MENU', '7 gün olmalı');
+const totals = MENU.map((d, i) => { const w = `MENU ${i}`; if (d.length !== 3) bad(w, '3 bölüm olmalı'); let k = 0, p = 0; for (const [id, q] of d.flatMap(Object.entries)) { if (!food[id] || !(q > 0)) { bad(w, `bilinmeyen yemek: ${id}`); continue; } k += food[id].kcal * q; p += food[id].p * q; } if (k > 1850 || k < 1500 || p < 115) bad(w, `${k} kcal, ${p} g protein: 1500–1850 kcal ve en az 115 g olmalı`); return `${Math.round(k)}/${Math.round(p)}`; });
 if (errs.length) { console.error('HATA\n- ' + [...new Set(errs)].join('\n- ')); process.exit(1); }
 
 const sw = fs.readFileSync(at('sw.js'), 'utf8'), files = eval(sw.match(/FILES = (\[.*?\])/s)[1]), h = crypto.createHash('sha256');
@@ -54,4 +58,5 @@ if (next !== sw) {
 }
 console.log(`${PLAN.name} (${PLAN.id}, ${PLAN.rev})`);
 for (const d of PROGRAM) console.log(`  ${d.id.padEnd(6)} ${d.name}: tam ${estimate(d, false)} dk, kısa ${estimate(d, true)} dk, ${buildSteps(d, false).length} adım`);
+console.log(`  Menü (Paz-Cmt, kcal/protein): ${totals.join(' ')}`);
 console.log('Tamam.');

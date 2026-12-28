@@ -17,7 +17,7 @@ Yeni program yazarken önce sor: haftada kaç gün, kaç dakika, hangi ekipman, 
 
 ## Beslenme
 
-- Öğün seçenekleri, hızlı eklemeler ve kurallar `js/meals.js` içinde. Aynı öğünün seçenekleri kalori ve proteinde birbirine yakın olsun.
+- Yemek listesi (`FOODS`), haftalık öneri (`MENU`) ve kurallar `js/meals.js` içinde. Kullanıcı günde iki öğün yer, evde pişen Türk yemeklerini tercih eder; tavuğu öneride kullanma, haftada bir balık, iki gün ayrıca etli yemek. Neredeyse her öğünde yoğurt var.
 - Kalori, protein ve adım hedefi `js/ui.js` içindeki `budget()` ile telefonda hesaplanır. Alt sınırları (bazal metabolizmanın %95'i, haftada en fazla %1 kayıp) gevşetme.
 - Kullanıcının kilosu, hedefi ve tarihi telefonda durur; koda ya da `note`'a yazma.
 

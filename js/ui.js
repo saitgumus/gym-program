@@ -14,6 +14,14 @@
   const sigOf = (id, short) => digest(blocksOf(day(id), short));
   let db = blank();
   const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {}, fin = v => Number.isFinite(+v) ? +v : 0;
+  const FOOD = Object.fromEntries(FOODS.flatMap(g => g.items).map(x => [x.id, x]));
+  // ilk beslenme sürümü öğün kartı kaydediyordu; ekranda aynı toplamı versin diye çevrilir
+  const CARDS = { yumurta: ['Yumurta ve peynir', 480, 32], yulaf: ['Yoğurtlu yulaf', 435, 28], lor: ['Lorlu omlet', 410, 35], tavuk: ['Izgara tavuk', 505, 54], ton: ['Ton balıklı nohut salatası', 480, 46], kofte: ['Çorba ve köfte', 570, 41], yogurt: ['Yoğurt ve meyve', 200, 20], lorelma: ['Lor ve elma', 190, 14], kefir: ['Kefir ve badem', 210, 10], sote: ['Tavuk sote', 460, 52], balik: ['Fırında balık', 485, 39], fasulye: ['Kuru fasulye ve tavuk', 475, 46] };
+  function cleanFood(v) {
+    const old = Object.values(obj(v.m)).filter(c => Object.hasOwn(CARDS, c)).map(c => ({ n: CARDS[c][0], kcal: CARDS[c][1], p: CARDS[c][2], q: 1 }));
+    const list = [...(Array.isArray(v.items) ? v.items : []), ...old, ...(Array.isArray(v.extra) ? v.extra : [])];
+    return { items: list.filter(Boolean).map(x => ({ id: Object.hasOwn(FOOD, x.id) ? x.id : '', n: String(x.n), kcal: fin(x.kcal), p: fin(x.p), q: fin(x.q) || 1 })), menu: Object.fromEntries(Object.entries(obj(v.menu)).filter(([k, d]) => SLOTS[k] && MENU[d])), alt: fin(v.alt), water: fin(v.water), steps: !!v.steps };
+  }
   // ilk sürüm kayda gün adını yazmıyordu
   const OLD = { d1: 'Full body güç', d2: 'Üst vücut ve core', d3: 'Alt vücut ve kondisyon', d4: 'Metcon günü' };
   function clean(raw) { // içe aktarılan dosya dahil her veriyi beklenen biçime indirir
@@ -32,7 +40,7 @@
     for (const [k, v] of Object.entries(obj(s.speed))) if (EX[k] && v >= .5 && v <= 2) o.set.speed[k] = +v;
     o.seen = String(r.seen || '');
     const g = r.goal; if (g && fin(g.kg) > 0 && fin(g.h) > 0 && fin(g.born) > 0 && /^\d{4}-\d\d-\d\d$/.test(g.date) && fin(g.start?.kg) > 0 && fin(g.start?.at) > 0) o.goal = { kg: fin(g.kg), date: g.date, h: fin(g.h), born: fin(g.born), sex: g.sex === 'k' ? 'k' : 'e', start: { kg: fin(g.start.kg), at: fin(g.start.at) } };
-    for (const [k, v] of Object.entries(obj(r.food))) if (/^\d{4}-\d\d-\d\d$/.test(k)) o.food[k] = { m: Object.fromEntries(MEALS.map(m => [m.id, m.opts.find(x => x.id === obj(v?.m)[m.id])?.id]).filter(q => q[1])), extra: (Array.isArray(v?.extra) ? v.extra : []).filter(Boolean).map(q => ({ n: String(q.n), kcal: fin(q.kcal), p: fin(q.p) })), water: fin(v?.water), steps: !!v?.steps };
+    for (const [k, v] of Object.entries(obj(r.food))) if (/^\d{4}-\d\d-\d\d$/.test(k)) o.food[k] = cleanFood(obj(v));
     const a = r.active; if (a && PROGRAM.some(d => d.id === a.day) && fin(a.i) >= 0 && (!a.sig || a.sig === sigOf(a.day, a.short))) o.active = { ...a, log: obj(a.log), feel: obj(a.feel), results: Array.isArray(a.results) ? a.results : [] };
     // program değişmişse kaldığı adım tutmaz; girilen ağırlıklar yarım kayıt olarak saklanır
     else if (a && Object.keys(obj(a.log)).length) o.sessions = clean({ sessions: [...o.sessions, { ...a, at: fin(a.at) || Date.now(), secs: fin(a.total) / 1000, done: false }] }).sessions;
@@ -89,10 +97,21 @@
     if (off > .5) return `Planın ${num(off)} kg gerisindesin. Porsiyonları tart, adımı tamamla.`;
     return off < -.5 ? `Planın ${num(-off)} kg önündesin.` : 'Tam plandasın, aynen devam.';
   }
-  const food = () => db.food[key()] ||= { m: {}, extra: [], water: 0, steps: false };
+  const food = () => db.food[key()] ||= cleanFood({});
+  /** q porsiyon ekler (eksi ise çıkarır); aynı yemek tek satırda toplanır. */
+  function eat(x, q) {
+    const f = food(), old = f.items.find(i => i.id && i.id === x.id);
+    if (old) old.q += q; else if (q > 0) f.items.push({ id: x.id, n: x.n, kcal: x.kcal, p: x.p, q });
+    f.items = f.items.filter(i => i.q > 0);
+  }
+  const menuDay = f => (new Date().getDay() + (f?.alt || 0)) % 7;
   function eaten(f = db.food[key()]) {
-    const all = f ? [...MEALS.map(m => m.opts.find(o => o.id === f.m[m.id])).filter(Boolean), ...f.extra] : [];
-    return { kcal: all.reduce((t, x) => t + x.kcal, 0), p: all.reduce((t, x) => t + x.p, 0) };
+    const sum = k => Math.round((f?.items || []).reduce((t, x) => t + x[k] * x.q, 0));
+    return { kcal: sum('kcal'), p: sum('p') };
+  }
+  let ateT; function ate(msg) { // kısa bilgi; sayfanın üstüne çıkmadan kalanı söyler
+    const b = budget(), el = $('#snack'); el.textContent = msg + (b ? `. ${b.kcal >= eaten().kcal ? 'Kalan' : 'Aşılan'} ${num(Math.abs(b.kcal - eaten().kcal))} kcal` : ''); el.hidden = false;
+    clearTimeout(ateT); ateT = setTimeout(() => { el.hidden = true; }, 2500);
   }
   function goalSheet() {
     const g = db.goal, l = db.weights.at(-1), f = (id, label, v, attr = 'inputmode="decimal"') => `<label for="g-${id}">${label}<input id="g-${id}" ${attr} autocomplete="off" value="${esc(v ?? '')}"></label>`;
@@ -147,7 +166,7 @@
   const ic = n => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
 
   /* ---------- Ekranlar ---------- */
-  let tab = 'today', loops = [];
+  let tab = 'today', loops = [], group = 0;
   const TABS = [['today', 'Bugün', 'today'], ['food', 'Beslenme', 'food'], ['moves', 'Hareketler', 'moves'], ['progress', 'İlerleme', 'chart'], ['settings', 'Ayarlar', 'gear']];
   const dfmt = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long' });
 
@@ -164,15 +183,20 @@
 
   const V = {
     food() {
-      const b = budget(), f = db.food[key()] || { m: {}, extra: [], water: 0 }, e = eaten();
-      const head = !b ? `<section class="plate"><div><h1>Beslenme</h1><p>Hedefini gir, günlük kalorin ve proteinin hesaplansın. Öğünleri şimdiden inceleyebilirsin.</p><button class="big" data-goal>Hedef belirle</button></div></section>`
+      const b = budget(), f = db.food[key()] || cleanFood({}), e = eaten(), pick = FOODS[group], count = id => f.items.find(i => i.id === id)?.q;
+      const menu = SLOTS.map((name, i) => { const on = i in f.menu, set = Object.entries(MENU[on ? f.menu[i] : menuDay(f)][i]); return { name, i, on, text: set.map(([id, q]) => (q === 1 ? '' : q === .5 ? 'Yarım porsiyon ' : num(q) + ' ') + FOOD[id].n).join(', '), kcal: Math.round(set.reduce((t, [id, q]) => t + FOOD[id].kcal * q, 0)), p: Math.round(set.reduce((t, [id, q]) => t + FOOD[id].p * q, 0)) }; });
+      const lack = b ? b.p - e.p : 0;
+      const head = !b ? `<section class="plate"><div><h1>Beslenme</h1><p>Hedefini gir, günlük kalorin ve proteinin hesaplansın.</p><button class="big" data-goal>Hedef belirle</button></div></section>`
         : `<section class="plate"><div><p>${b.kcal >= e.kcal ? 'Bugün kalan' : 'Bugün aşılan'}</p><div class="num">${num(Math.abs(b.kcal - e.kcal))}<small>kcal</small></div>
           <div class="duo"><div><p>Kalori <b>${num(e.kcal)} / ${num(b.kcal)}</b></p><div class="meter"><i style="width:${Math.min(100, e.kcal / b.kcal * 100)}%"></i></div></div><div><p>Protein <b>${e.p} / ${b.p} g</b></p><div class="meter"><i style="width:${Math.min(100, e.p / b.p * 100)}%"></i></div></div></div></div></section>`;
       return `${head}
-      ${MEALS.map(m => `<section class="band meal"><h2>${m.name}</h2><div class="opts">${m.opts.map(o => `<button data-meal="${m.id}" data-o="${o.id}" aria-pressed="${f.m[m.id] === o.id}"><b>${o.name}</b><span>${o.items.join('<br>')}</span><em>${o.kcal} kcal, ${o.p} g protein</em></button>`).join('')}</div></section>`).join('')}
-      <section class="band"><h2>Planın dışında yediklerin</h2>${f.extra.length ? `<ul class="rows">${f.extra.map((x, i) => `<li><div><span>${esc(x.n)}</span><b>${num(x.kcal)} kcal</b><button class="icon" data-unx="${i}" aria-label="${esc(x.n)} sil">${ic('close')}</button></div></li>`).join('')}</ul>` : ''}
-        <div class="chips">${QUICK.map(([n, k], i) => `<button data-quick="${i}">${n} <small>${k}</small></button>`).join('')}</div>
-        <form id="xf" class="xf"><label for="xn">Ne yedin?<input id="xn" autocomplete="off"></label><label for="xk">kcal<input id="xk" inputmode="numeric" autocomplete="off"></label><label for="xp">Protein (g)<input id="xp" inputmode="numeric" autocomplete="off"></label><button class="btn">Ekle</button></form><p id="xerr" role="alert"></p></section>
+      <section class="band"><div class="hd"><h2>Ne yedin?</h2></div>
+        <div class="seg" role="group" aria-label="Yemek grubu">${FOODS.map((g, i) => `<button data-group="${i}" aria-pressed="${i === group}">${g.name}</button>`).join('')}</div>
+        <div class="foods">${pick.items.map(x => `<button data-eat="${x.id}" class="${count(x.id) ? 'on' : ''}"><b>${x.n}</b><span>${x.por}</span><em>${x.kcal} kcal, ${x.p} g protein</em>${count(x.id) ? `<i>${num(count(x.id))}</i>` : ''}</button>`).join('')}</div>
+        <details><summary>Listede yok, kendim yazayım</summary><form id="xf" class="xf"><label for="xn">Ne yedin?<input id="xn" autocomplete="off"></label><label for="xk">kcal<input id="xk" inputmode="numeric" autocomplete="off"></label><label for="xp">Protein (g)<input id="xp" inputmode="numeric" autocomplete="off"></label><button class="btn">Ekle</button></form><p id="xerr" role="alert"></p></details></section>
+      <section class="band"><h2>Bugün yediklerin</h2>${f.items.length ? `<ul class="rows ate">${f.items.map((x, i) => `<li><div><span>${esc(x.n)}<small>${num(x.kcal * x.q)} kcal, ${num(x.p * x.q)} g protein</small></span><div class="qty"><button class="icon" data-q="${i}" data-by="-.5" aria-label="${esc(x.n)}, yarım porsiyon azalt">−</button><b>${num(x.q)}</b><button class="icon" data-q="${i}" data-by=".5" aria-label="${esc(x.n)}, yarım porsiyon artır">+</button></div></div></li>`).join('')}</ul>` : '<p class="how">Yukarıdan yediğine dokun, buraya eklensin.</p>'}
+        ${b && f.items.length && lack > 15 ? `<p class="how">Bugün ${lack} g protein daha lazım. Yüksek proteinli yoğurt 20 g, protein bar 15 g ekler.</p>` : ''}</section>
+      <section class="band"><div class="hd"><h2>Bugün ne yesem?</h2><button class="btn ghost" data-alt>Başka öner</button></div><ul class="rows menu">${menu.map(m => `<li><div><span><b>${m.name}</b>${m.text}<small>${num(m.kcal)} kcal, ${m.p} g protein</small></span><button class="btn ${m.on ? 'on' : 'ghost'}" data-slot="${m.i}" aria-pressed="${m.on}">${m.on ? 'Eklendi' : 'Yedim'}</button></div></li>`).join('')}</ul></section>
       <section class="band"><h2>Su ve adım</h2><div class="daily"><div><p><b>${f.water}</b>${b ? ` / ${b.water}` : ''} bardak su</p><div class="two"><button class="btn ghost" data-water="-1" aria-label="Bir bardak azalt">−</button><button class="btn" data-water="1" aria-label="Bir bardak ekle">+</button></div></div>
         ${b ? `<button class="btn ${f.steps ? '' : 'ghost'}" data-steps aria-pressed="${!!f.steps}">${f.steps ? `${num(b.steps)} adım tamam` : `${num(b.steps)} adımı tamamladım`}</button>` : ''}</div></section>
       <section class="band"><h2>Kurallar</h2><ol class="cues">${RULES.map(x => `<li>${x}</li>`).join('')}</ol>
@@ -456,11 +480,18 @@
     if ('drop' in d) { if (confirm('Yarım kalan antrenman silinsin mi?')) { db.active = null; save(); show('today', true); } return; }
     if ('seen' in d) { db.seen = PLAN.id + PLAN.rev; save(); return show('today', true); }
     if ('close' in d) return sheet.close();
-    if (d.q) { P.held = false; sheet.close(); if (d.q === 'save') return finish(false); if (d.q === 'drop') { db.active = null; save(); } else { db.active.total = P.total; db.active.blk = P.blk; save(); } return stop(); }
+    if (d.q && !d.by) { P.held = false; sheet.close(); if (d.q === 'save') return finish(false); if (d.q === 'drop') { db.active = null; save(); } else { db.active.total = P.total; db.active.blk = P.blk; save(); } return stop(); }
     if ('goal' in d) return goalSheet();
-    if (d.meal) { const f = food(); if (f.m[d.meal] === d.o) delete f.m[d.meal]; else f.m[d.meal] = d.o; save(); return show('food', true); }
-    if (d.quick) { const [n, kcal, p] = QUICK[d.quick]; food().extra.push({ n, kcal, p }); save(); return show('food', true); }
-    if (d.unx) { food().extra.splice(+d.unx, 1); save(); return show('food', true); }
+    if (d.group) { group = +d.group; return show('food', true); }
+    if (d.eat) { eat(FOOD[d.eat], 1); save(); show('food', true); return ate(`${FOOD[d.eat].n} eklendi`); }
+    if (d.q && d.by) { const f = food(), x = f.items[+d.q]; x.q += +d.by; f.items = f.items.filter(i => i.q > 0); save(); return show('food', true); }
+    if ('alt' in d) { const f = food(); f.alt = (f.alt + 1) % 7; save(); return show('food', true); }
+    if (d.slot) {
+      const f = food(), on = d.slot in f.menu, m = on ? f.menu[d.slot] : menuDay(f);
+      for (const [id, q] of Object.entries(MENU[m][d.slot])) eat(FOOD[id], on ? -q : q);
+      if (on) delete f.menu[d.slot]; else f.menu[d.slot] = m;
+      save(); show('food', true); return ate(on ? `${SLOTS[d.slot]} çıkarıldı` : `${SLOTS[d.slot]} eklendi`);
+    }
     if (d.water) { const f = food(); f.water = Math.max(0, f.water + +d.water); save(); return show('food', true); }
     if ('steps' in d) { const f = food(); f.steps = !f.steps; save(); return show('food', true); }
     if (d.lg) { const s = step().log, v = parseFloat($(`#lg-${d.lg}`).value.replace(',', '.')) || 0; return setLog(d.lg, v + d.d * (d.lg === 'w' ? stepOf(s.ex) : 1)); }
@@ -481,7 +512,7 @@
     if (e.target.id === 'goal') return saveGoal();
     if (e.target.id === 'xf') {
       const k = val('#xk'), p = val('#xp') || 0; if (!(k > 0 && k < 5000 && p >= 0 && p < 500)) { $('#xerr').textContent = 'Kaloriyi yaz. Bilmiyorsan paketin arkasına bak ya da yaklaşık gir.'; return; }
-      food().extra.push({ n: $('#xn').value.trim() || 'Diğer', kcal: Math.round(k), p: Math.round(p) }); save(); return show('food', true);
+      food().items.push({ id: '', n: $('#xn').value.trim() || 'Diğer', kcal: Math.round(k), p: Math.round(p), q: 1 }); save(); show('food', true); return ate('Eklendi');
     }
     if (e.target.id !== 'kg') return;
     const v = val('#kgin'), bel = val('#bel');
