@@ -118,3 +118,6 @@ details{margin-top:14px}summary{min-height:44px;display:flex;align-items:center;
 .daily{display:grid;gap:14px}.daily p{font-size:18px;margin-bottom:8px}.daily .btn.ghost[data-water]{font-size:22px}
 .line .aim{stroke:var(--soft);stroke-width:2;stroke-dasharray:6 6}#kgerr+.btn{margin-top:14px;width:100%}.cues+.how{margin-top:14px}.how+.how{margin-top:8px}
 @media(min-width:760px){.foods{grid-template-columns:repeat(4,1fr)}.xf{grid-template-columns:2fr 1fr 1fr auto}.xf label:first-child,.xf .btn{grid-column:auto}.xf.w{grid-template-columns:1fr 1fr auto}.daily{max-width:480px}}
+.rows em{font-style:normal;color:var(--soft);font-size:14px;flex:none}.rows .good{color:light-dark(#1c7547,#6fcf9a);font-weight:650}.rows button>span>b{white-space:normal}.avg{font-size:18px;margin-bottom:12px}[data-more]{width:100%;margin-top:12px}
+dialog.day h3{margin:24px 0 6px}dialog.day .btn{width:100%;margin-top:12px}
+.pastbar{position:sticky;top:0;z-index:4;display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--yellow);color:#16181b;font-weight:650;padding:calc(8px + env(safe-area-inset-top,0px)) 20px 8px}.pastbar .btn{background:#16181b;color:#fff}.pastbar+.plate{padding-top:20px}

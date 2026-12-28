@@ -9,7 +9,7 @@
   const half = v => Math.round(v * 2) / 2;
 
   /* ---------- Kayıt (yalnızca bu cihazda) ---------- */
-  const KEY = 'antrenman-esim', blank = () => ({ sessions: [], weights: [], active: null, seen: '', goal: null, food: {}, set: { voice: 'koc', count: 'auto', short: false, swap: {}, speed: {} } });
+  const KEY = 'antrenman-esim', blank = () => ({ sessions: [], weights: [], active: null, seen: '', goal: null, food: {}, backup: 0, set: { voice: 'koc', count: 'auto', short: false, swap: {}, speed: {} } });
   const day = id => PROGRAM.find(d => d.id === id);
   const sigOf = (id, short) => digest(blocksOf(day(id), short));
   let db = blank();
@@ -20,7 +20,7 @@
   function cleanFood(v) {
     const old = Object.values(obj(v.m)).filter(c => Object.hasOwn(CARDS, c)).map(c => ({ n: CARDS[c][0], kcal: CARDS[c][1], p: CARDS[c][2], q: 1 }));
     const list = [...(Array.isArray(v.items) ? v.items : []), ...old, ...(Array.isArray(v.extra) ? v.extra : [])];
-    return { items: list.filter(Boolean).map(x => ({ id: Object.hasOwn(FOOD, x.id) ? x.id : '', n: String(x.n), kcal: fin(x.kcal), p: fin(x.p), q: fin(x.q) || 1 })), menu: Object.fromEntries(Object.entries(obj(v.menu)).filter(([k, d]) => SLOTS[k] && MENU[d])), alt: fin(v.alt), water: fin(v.water), steps: !!v.steps };
+    return { items: list.filter(Boolean).map(x => ({ id: Object.hasOwn(FOOD, x.id) ? x.id : '', n: String(x.n), kcal: fin(x.kcal), p: fin(x.p), q: fin(x.q) || 1 })), menu: Object.fromEntries(Object.entries(obj(v.menu)).filter(([k, d]) => SLOTS[k] && MENU[d])), alt: fin(v.alt), t: fin(v.t), water: fin(v.water), steps: !!v.steps };
   }
   // ilk sürüm kayda gün adını yazmıyordu
   const OLD = { d1: 'Full body güç', d2: 'Üst vücut ve core', d3: 'Alt vücut ve kondisyon', d4: 'Metcon günü' };
@@ -38,7 +38,7 @@
     o.set.short = !!s.short;
     for (const [k, v] of Object.entries(obj(s.swap))) if (EX[k]?.alt?.includes(v)) o.set.swap[k] = v;
     for (const [k, v] of Object.entries(obj(s.speed))) if (EX[k] && v >= .5 && v <= 2) o.set.speed[k] = +v;
-    o.seen = String(r.seen || '');
+    o.seen = String(r.seen || ''); o.backup = fin(r.backup);
     const g = r.goal; if (g && fin(g.kg) > 0 && fin(g.h) > 0 && fin(g.born) > 0 && /^\d{4}-\d\d-\d\d$/.test(g.date) && fin(g.start?.kg) > 0 && fin(g.start?.at) > 0) o.goal = { kg: fin(g.kg), date: g.date, h: fin(g.h), born: fin(g.born), sex: g.sex === 'k' ? 'k' : 'e', start: { kg: fin(g.start.kg), at: fin(g.start.at) } };
     for (const [k, v] of Object.entries(obj(r.food))) if (/^\d{4}-\d\d-\d\d$/.test(k)) o.food[k] = cleanFood(obj(v));
     const a = r.active; if (a && PROGRAM.some(d => d.id === a.day) && fin(a.i) >= 0 && (!a.sig || a.sig === sigOf(a.day, a.short))) o.active = { ...a, log: obj(a.log), feel: obj(a.feel), results: Array.isArray(a.results) ? a.results : [] };
@@ -97,20 +97,55 @@
     if (off > .5) return `Planın ${num(off)} kg gerisindesin. Porsiyonları tart, adımı tamamla.`;
     return off < -.5 ? `Planın ${num(-off)} kg önündesin.` : 'Tam plandasın, aynen devam.';
   }
-  const food = () => db.food[key()] ||= cleanFood({});
+  let foodDay = null; // beslenmede açık olan gün; null = bugün
+  const curDay = () => foodDay || key();
+  /** Açık günün kaydı. t: o günkü kalori hedefi; hedef sonradan değişse de geçmiş aynı kalır. */
+  const food = () => { const f = db.food[curDay()] ||= cleanFood({}), b = budget(); if (b && (!foodDay || !f.t)) f.t = b.kcal; return f; };
+  const target = k => (k !== key() && db.food[k]?.t) || budget()?.kcal || 0;
   /** q porsiyon ekler (eksi ise çıkarır); aynı yemek tek satırda toplanır. */
   function eat(x, q) {
     const f = food(), old = f.items.find(i => i.id && i.id === x.id);
     if (old) old.q += q; else if (q > 0) f.items.push({ id: x.id, n: x.n, kcal: x.kcal, p: x.p, q });
     f.items = f.items.filter(i => i.q > 0);
   }
-  const menuDay = f => (new Date().getDay() + (f?.alt || 0)) % 7;
-  function eaten(f = db.food[key()]) {
+  const menuDay = f => (fromKey(curDay()).getDay() + (f?.alt || 0)) % 7;
+  function eaten(f = db.food[curDay()]) {
     const sum = k => Math.round((f?.items || []).reduce((t, x) => t + x[k] * x.q, 0));
     return { kcal: sum('kcal'), p: sum('p') };
   }
+  /** Bir günün özeti: beslenme + antrenman. full: ortalamaya girecek kadar kayıt var mı. */
+  function dayInfo(k) {
+    const f = db.food[k], e = eaten(f || cleanFood({})), t = target(k), ses = db.sessions.filter(x => key(new Date(x.at)) === k), any = !!f && (f.items.length > 0 || f.water > 0 || f.steps);
+    const full = !!f?.items.length && e.kcal >= (t || 1600) * .5;
+    return { k, f, e, t, ses, any, full, ok: full && t > 0 && e.kcal >= t * .8 && e.kcal <= t * 1.05, state: !f?.items.length ? '' : !full ? 'Eksik kayıt' : !t ? '' : e.kcal > t * 1.05 ? 'Hedefin üstünde' : e.kcal < t * .8 ? 'Az yemişsin' : 'Hedefte' };
+  }
+  const ago = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - n); return key(d); };
+  function firstDay() { const all = [...db.sessions.map(x => key(new Date(x.at))), ...db.weights.map(x => key(new Date(x.at))), ...Object.keys(db.food)].filter(k => k <= key()).sort(); return all[0]; }
+  const dayName = k => k === key() ? 'Bugün' : k === ago(1) ? 'Dün' : new Intl.DateTimeFormat('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' }).format(fromKey(k));
+  function days(n) { const first = firstDay(), out = []; if (first) for (let i = 0; i < n && ago(i) >= first; i++) out.push(dayInfo(ago(i))); return out; }
+  function daySummary(d) {
+    const bits = [d.f?.items.length ? `${num(d.e.kcal)} kcal, ${num(d.e.p)} g protein` : '', d.f?.water ? `${d.f.water} bardak su` : '', d.f?.steps ? 'adım tamam' : '', ...d.ses.map(x => esc(x.name))].filter(Boolean);
+    return bits.join(', ') || 'Kayıt yok';
+  }
+  function historySheet(k) {
+    const d = dayInfo(k), w = db.weights.find(x => key(new Date(x.at)) === k);
+    open(`${closeBtn}<div class="pad"><h2>${dayName(k)}</h2><p class="how">${d.state && k !== key() ? d.state + '. ' : ''}${d.f?.items.length ? `${num(d.e.kcal)}${d.t ? ` / ${num(d.t)}` : ''} kcal, ${num(d.e.p)} g protein.` : ''}</p>
+      <h3>Yediklerin</h3>${d.f?.items.length ? `<ul class="rows">${d.f.items.map(x => `<li><div><span>${esc(x.n)}<small>${num(x.q)} porsiyon</small></span><b>${num(x.kcal * x.q)} kcal</b></div></li>`).join('')}</ul>` : '<p class="how">Yemek kaydı yok.</p>'}
+      ${d.any ? `<p class="how">Su ${d.f.water} bardak, adım ${d.f.steps ? 'tamam' : 'işaretlenmedi'}.</p>` : ''}<button class="btn ghost" data-edit="${k}">${d.f?.items.length ? 'Yemekleri düzenle' : 'Yemek ekle'}</button>
+      ${w ? `<h3>Tartı</h3><p>${num(w.kg)} kg${w.waist ? `, bel ${num(w.waist)} cm` : ''}</p>` : ''}
+      ${d.ses.map(x => `<h3>${esc(x.name)}${x.short ? ' (kısa)' : ''}</h3><p class="how">${Math.max(1, Math.round(x.secs / 60))} dakika${x.done ? '' : ', yarım kaldı'}${x.results.map(q => `, ${esc(q.name)}: ${esc(q.text)}`).join('')}</p><ul class="rows">${Object.entries(x.log).filter(([id]) => EX[id]).map(([id, l]) => `<li><div><span>${EX[id].n}<small>${l.map(q => `${num(q.w)} kg × ${q.r}`).join(', ')}</small></span>${x.feel[id] ? `<b>${FEEL[x.feel[id]]}</b>` : ''}</div></li>`).join('')}</ul><button class="btn ghost" data-del="${x.at}">Bu antrenmanı sil</button>`).join('')}</div>`, 'day');
+  }
+  const backupDue = () => { const f = firstDay(); return !!f && Date.now() - fromKey(f) > 7 * DAY && Date.now() - db.backup > 7 * DAY; };
+  async function backup() {
+    const now = Date.now(), file = new File([JSON.stringify({ ...db, backup: now }, null, 1)], `antrenman-yedek-${key()}.json`, { type: 'application/json' });
+    if (navigator.canShare?.({ files: [file] })) { // iPhone: "Dosyalara Kaydet"
+      try { await navigator.share({ files: [file] }); } catch (err) { if (err.name === 'AbortError') return; link(file); }
+    } else link(file);
+    db.backup = now; save(); if (!P && !sheet.open) show(tab, true);
+  }
+  function link(file) { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
   let ateT; function ate(msg) { // kısa bilgi; sayfanın üstüne çıkmadan kalanı söyler
-    const b = budget(), el = $('#snack'); el.textContent = msg + (b ? `. ${b.kcal >= eaten().kcal ? 'Kalan' : 'Aşılan'} ${num(Math.abs(b.kcal - eaten().kcal))} kcal` : ''); el.hidden = false;
+    const t = target(curDay()), left = t - eaten().kcal, el = $('#snack'); el.textContent = msg + (t ? `. ${left >= 0 ? 'Kalan' : 'Aşılan'} ${num(Math.abs(left))} kcal` : ''); el.hidden = false;
     clearTimeout(ateT); ateT = setTimeout(() => { el.hidden = true; }, 2500);
   }
   function goalSheet() {
@@ -166,7 +201,7 @@
   const ic = n => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
 
   /* ---------- Ekranlar ---------- */
-  let tab = 'today', loops = [], group = 0;
+  let tab = 'today', loops = [], group = 0, shownDays = 14;
   const TABS = [['today', 'Bugün', 'today'], ['food', 'Beslenme', 'food'], ['moves', 'Hareketler', 'moves'], ['progress', 'İlerleme', 'chart'], ['settings', 'Ayarlar', 'gear']];
   const dfmt = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long' });
 
@@ -183,20 +218,20 @@
 
   const V = {
     food() {
-      const b = budget(), f = db.food[key()] || cleanFood({}), e = eaten(), pick = FOODS[group], count = id => f.items.find(i => i.id === id)?.q;
+      const b = budget(), f = db.food[curDay()] || cleanFood({}), e = eaten(), goalK = target(curDay()), past = !!foodDay, pick = FOODS[group], count = id => f.items.find(i => i.id === id)?.q;
       const menu = SLOTS.map((name, i) => { const on = i in f.menu, set = Object.entries(MENU[on ? f.menu[i] : menuDay(f)][i]); return { name, i, on, text: set.map(([id, q]) => (q === 1 ? '' : q === .5 ? 'Yarım porsiyon ' : num(q) + ' ') + FOOD[id].n).join(', '), kcal: Math.round(set.reduce((t, [id, q]) => t + FOOD[id].kcal * q, 0)), p: Math.round(set.reduce((t, [id, q]) => t + FOOD[id].p * q, 0)) }; });
       const lack = b ? b.p - e.p : 0;
       const head = !b ? `<section class="plate"><div><h1>Beslenme</h1><p>Hedefini gir, günlük kalorin ve proteinin hesaplansın.</p><button class="big" data-goal>Hedef belirle</button></div></section>`
-        : `<section class="plate"><div><p>${b.kcal >= e.kcal ? 'Bugün kalan' : 'Bugün aşılan'}</p><div class="num">${num(Math.abs(b.kcal - e.kcal))}<small>kcal</small></div>
-          <div class="duo"><div><p>Kalori <b>${num(e.kcal)} / ${num(b.kcal)}</b></p><div class="meter"><i style="width:${Math.min(100, e.kcal / b.kcal * 100)}%"></i></div></div><div><p>Protein <b>${e.p} / ${b.p} g</b></p><div class="meter"><i style="width:${Math.min(100, e.p / b.p * 100)}%"></i></div></div></div></div></section>`;
-      return `${head}
+        : `<section class="plate"><div><p>${past ? dayName(foodDay) + ', ' : 'Bugün '}${goalK >= e.kcal ? 'kalan' : 'aşılan'}</p><div class="num">${num(Math.abs(goalK - e.kcal))}<small>kcal</small></div>
+          <div class="duo"><div><p>Kalori <b>${num(e.kcal)} / ${num(goalK)}</b></p><div class="meter"><i style="width:${Math.min(100, e.kcal / goalK * 100)}%"></i></div></div><div><p>Protein <b>${e.p} / ${b.p} g</b></p><div class="meter"><i style="width:${Math.min(100, e.p / b.p * 100)}%"></i></div></div></div></div></section>`;
+      return `${past ? `<section class="pastbar"><p>${dayName(foodDay)} düzenleniyor</p><button class="btn" data-back>Bitti</button></section>` : ''}${head}
       <section class="band"><div class="hd"><h2>Ne yedin?</h2></div>
         <div class="seg" role="group" aria-label="Yemek grubu">${FOODS.map((g, i) => `<button data-group="${i}" aria-pressed="${i === group}">${g.name}</button>`).join('')}</div>
         <div class="foods">${pick.items.map(x => `<button data-eat="${x.id}" class="${count(x.id) ? 'on' : ''}"><b>${x.n}</b><span>${x.por}</span><em>${x.kcal} kcal, ${x.p} g protein</em>${count(x.id) ? `<i>${num(count(x.id))}</i>` : ''}</button>`).join('')}</div>
         <details><summary>Listede yok, kendim yazayım</summary><form id="xf" class="xf"><label for="xn">Ne yedin?<input id="xn" autocomplete="off"></label><label for="xk">kcal<input id="xk" inputmode="numeric" autocomplete="off"></label><label for="xp">Protein (g)<input id="xp" inputmode="numeric" autocomplete="off"></label><button class="btn">Ekle</button></form><p id="xerr" role="alert"></p></details></section>
-      <section class="band"><h2>Bugün yediklerin</h2>${f.items.length ? `<ul class="rows ate">${f.items.map((x, i) => `<li><div><span>${esc(x.n)}<small>${num(x.kcal * x.q)} kcal, ${num(x.p * x.q)} g protein</small></span><div class="qty"><button class="icon" data-q="${i}" data-by="-.5" aria-label="${esc(x.n)}, yarım porsiyon azalt">−</button><b>${num(x.q)}</b><button class="icon" data-q="${i}" data-by=".5" aria-label="${esc(x.n)}, yarım porsiyon artır">+</button></div></div></li>`).join('')}</ul>` : '<p class="how">Yukarıdan yediğine dokun, buraya eklensin.</p>'}
-        ${b && f.items.length && lack > 15 ? `<p class="how">Bugün ${lack} g protein daha lazım. Yüksek proteinli yoğurt 20 g, protein bar 15 g ekler.</p>` : ''}</section>
-      <section class="band"><div class="hd"><h2>Bugün ne yesem?</h2><button class="btn ghost" data-alt>Başka öner</button></div><ul class="rows menu">${menu.map(m => `<li><div><span><b>${m.name}</b>${m.text}<small>${num(m.kcal)} kcal, ${m.p} g protein</small></span><button class="btn ${m.on ? 'on' : 'ghost'}" data-slot="${m.i}" aria-pressed="${m.on}">${m.on ? 'Eklendi' : 'Yedim'}</button></div></li>`).join('')}</ul></section>
+      <section class="band"><h2>${past ? 'O gün yediklerin' : 'Bugün yediklerin'}</h2>${f.items.length ? `<ul class="rows ate">${f.items.map((x, i) => `<li><div><span>${esc(x.n)}<small>${num(x.kcal * x.q)} kcal, ${num(x.p * x.q)} g protein</small></span><div class="qty"><button class="icon" data-q="${i}" data-by="-.5" aria-label="${esc(x.n)}, yarım porsiyon azalt">−</button><b>${num(x.q)}</b><button class="icon" data-q="${i}" data-by=".5" aria-label="${esc(x.n)}, yarım porsiyon artır">+</button></div></div></li>`).join('')}</ul>` : '<p class="how">Yukarıdan yediğine dokun, buraya eklensin.</p>'}
+        ${b && !past && f.items.length && lack > 15 ? `<p class="how">Bugün ${lack} g protein daha lazım. Yüksek proteinli yoğurt 20 g, protein bar 15 g ekler.</p>` : ''}</section>
+      <section class="band"><div class="hd"><h2>${past ? 'Önerilen menü' : 'Bugün ne yesem?'}</h2><button class="btn ghost" data-alt>Başka öner</button></div><ul class="rows menu">${menu.map(m => `<li><div><span><b>${m.name}</b>${m.text}<small>${num(m.kcal)} kcal, ${m.p} g protein</small></span><button class="btn ${m.on ? 'on' : 'ghost'}" data-slot="${m.i}" aria-pressed="${m.on}">${m.on ? 'Eklendi' : 'Yedim'}</button></div></li>`).join('')}</ul></section>
       <section class="band"><h2>Su ve adım</h2><div class="daily"><div><p><b>${f.water}</b>${b ? ` / ${b.water}` : ''} bardak su</p><div class="two"><button class="btn ghost" data-water="-1" aria-label="Bir bardak azalt">−</button><button class="btn" data-water="1" aria-label="Bir bardak ekle">+</button></div></div>
         ${b ? `<button class="btn ${f.steps ? '' : 'ghost'}" data-steps aria-pressed="${!!f.steps}">${f.steps ? `${num(b.steps)} adım tamam` : `${num(b.steps)} adımı tamamladım`}</button>` : ''}</div></section>
       <section class="band"><h2>Kurallar</h2><ol class="cues">${RULES.map(x => `<li>${x}</li>`).join('')}</ol>
@@ -217,6 +252,7 @@
         <div class="go"><div class="seg" role="group" aria-label="Süre"><button data-short="0" aria-pressed="${!sh}">Tam, ${estimate(d, false)} dk</button><button data-short="1" aria-pressed="${sh}">Kısa, ${estimate(d, true)} dk</button></div>
         <button class="big" data-start="${d.id}">${ic('play')}Başla</button></div></div></section>
       ${PLAN.note && db.seen !== PLAN.id + PLAN.rev ? `<section class="band resume"><p>${PLAN.note}</p><button class="btn" data-seen>Tamam</button></section>` : ''}
+      ${backupDue() ? `<section class="band resume"><p><b>Haftalık yedeğini al.</b> Kayıtların sadece bu telefonda duruyor.</p><div class="two"><button class="btn" data-export>Yedekle</button><button class="btn ghost" data-later>Sonra</button></div></section>` : ''}
       ${a ? `<section class="band resume"><p><b>${day(a.day).name}</b> yarım kaldı.</p><div class="two"><button class="btn" data-resume>Devam et</button><button class="btn ghost" data-drop>Sil</button></div></section>` : ''}
       <section class="band"><h2>${cnt >= main.length ? `Bu hafta tamam: ${cnt} antrenman` : `Bu hafta ${cnt}/${main.length} antrenman`}</h2>
         <ol class="week">${names.map((n, i) => { const x = new Date(m); x.setDate(m.getDate() + i); const s = wk.filter(q => new Date(q.at).toDateString() === x.toDateString()); return `<li class="${s.length ? (s.some(q => !q.extra) ? 'on' : 'soft') : ''} ${x.toDateString() === today ? 'now' : ''}"><span>${x.getDate()}</span>${n}</li>`; }).join('')}</ol></section>
@@ -229,14 +265,17 @@
       const total = s.reduce((t, x) => t + x.secs, 0);
       const g = db.goal, line = g ? [g.start, { at: +fromKey(g.date), kg: g.kg }] : [];
       const chart = pts => { const all = [...pts, ...line], v = pts.map(p => p.kg), a = all.map(p => p.kg), lo = Math.min(...a) - .5, hi = Math.max(...a) + .5, t0 = Math.min(...all.map(p => p.at)), t1 = Math.max(...all.map(p => p.at)), at = p => [3 + 94 * (t1 > t0 ? (p.at - t0) / (t1 - t0) : .5), 36 - 32 * (p.kg - lo) / (hi - lo)], xy = pts.map(at); return `<svg class="line" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Kilo değişimi, ${num(v[0])} kilodan ${num(v.at(-1))} kiloya">${g ? `<polyline class="aim" points="${line.map(p => at(p).join()).join(' ')}"/>` : ''}<polyline points="${(xy.length > 1 ? xy : [xy[0], xy[0]]).map(p => p.join()).join(' ')}"/></svg><p class="ends"><span>${dfmt.format(t0)}, ${num((g ? g.start.kg : v[0]))} kg</span><span>${dfmt.format(t1)}${g ? ' hedefi' : ''}, ${num(g ? g.kg : v.at(-1))} kg</span></p>${g ? '<p class="how">Kesik çizgi planın, düz çizgi sen.</p>' : ''}`; };
+      const list = days(shownDays), wk = Array.from({ length: 7 }, (_, i) => dayInfo(ago(i + 1))).filter(d => d.full), avg = f => Math.round(wk.reduce((t, d) => t + d.e[f], 0) / wk.length), first = firstDay();
+      const dsec = `<section class="band"><h2>Günlerim</h2>${wk.length ? `<p class="avg">Son 7 günde ortalama <b>${num(avg('kcal'))} kcal</b>, <b>${avg('p')} g protein</b>.${wk.some(d => d.t) ? ` Kayıtlı ${wk.length} günün ${wk.filter(d => d.ok).length} tanesi hedefte.` : ''}</p>` : list.length ? '<p class="how">Bugün hariç bir tam gün kaydedince ortalaman burada çıkar.</p>' : '<p class="how">Yemek ya da antrenman kaydedince günlerin burada sıralanır.</p>'}
+      ${list.length ? `<ul class="rows">${list.map(d => `<li><button data-hist="${d.k}"><span><b>${dayName(d.k)}</b><small>${daySummary(d)}</small></span><em class="${d.ok ? 'good' : ''}">${d.k === key() ? '' : d.state}</em></button></li>`).join('')}</ul>` : ''}
+      ${first && first < ago(shownDays - 1) ? '<button class="btn ghost" data-more>Daha eski günler</button>' : ''}</section>`;
       const b = budget(), ws = w.filter(x => x.waist);
       const wsec = `<section class="band"><h2>Vücut ağırlığı${lw ? `: ${num(lw.kg)} kg` : ''}</h2>${b ? `<p class="how">${status(b)}</p>` : ''}${w.length > 1 || (g && w.length) ? chart(g ? w.filter(x => x.at >= g.start.at - DAY) : w.slice(-30)) : '<p class="how">Haftada bir iki kez, sabah aç karnına tartıl.</p>'}
       ${ws.length ? `<p><b>Bel ${num(ws.at(-1).waist)} cm</b>${ws.length > 1 ? `, ilk ölçümden bu yana ${num(ws.at(-1).waist - ws[0].waist)} cm` : ''}</p>` : ''}
       <form id="kg" class="xf w"><label for="kgin">Bugünkü kilon<input id="kgin" inputmode="decimal" autocomplete="off" placeholder="kg"></label><label for="bel">Bel (isteğe bağlı)<input id="bel" inputmode="decimal" autocomplete="off" placeholder="cm"></label><button class="btn">Kaydet</button></form><p id="kgerr" role="alert"></p>
       <button class="btn ghost" data-goal>${g ? 'Hedefi değiştir' : 'Hedef belirle'}</button></section>`;
       return `<header class="top"><h1>İlerleme</h1><p>${s.length ? `${s.length} antrenman, toplam ${total >= 3600 ? num(total / 3600) + ' saat' : Math.round(total / 60) + ' dakika'}` : 'İlk antrenmanından sonra burası dolmaya başlar.'}</p></header>
-      ${wsec}<section class="band"><h2>Ağırlıklar</h2><ul class="rows">${lifts.map(id => { const l = lastLog(id), best = Math.max(0, ...db.sessions.flatMap(x => (x.log[id] || []).map(q => q.w))); return `<li><button data-ex="${id}"><span>${EX[id].n}<small>${l ? 'Son: ' + l.sets.map(q => `${num(q.w)}×${q.r}`).join(', ') : 'Henüz kayıt yok'}</small></span><b>${best ? num(best) + ' kg' : '–'}</b></button></li>`; }).join('')}</ul></section>
-      <section class="band"><h2>Geçmiş</h2>${s.length ? `<ul class="rows hist">${s.map(x => `<li><div><span>${esc(x.name)}${x.short ? ' (kısa)' : ''}<small>${dfmt.format(x.at)}, ${Math.max(1, Math.round(x.secs / 60))} dk${x.done ? '' : ', yarım'}${x.results.map(r => `, ${esc(r.name)}: ${esc(r.text)}`).join('')}</small></span><button class="icon" data-del="${x.at}" aria-label="Kaydı sil">${ic('close')}</button></div></li>`).join('')}</ul>` : '<p class="how">Henüz kayıt yok.</p>'}</section>`;
+      ${dsec}${wsec}<section class="band"><h2>Ağırlıklar</h2><ul class="rows">${lifts.map(id => { const l = lastLog(id), best = Math.max(0, ...db.sessions.flatMap(x => (x.log[id] || []).map(q => q.w))); return `<li><button data-ex="${id}"><span>${EX[id].n}<small>${l ? 'Son: ' + l.sets.map(q => `${num(q.w)}×${q.r}`).join(', ') : 'Henüz kayıt yok'}</small></span><b>${best ? num(best) + ' kg' : '–'}</b></button></li>`; }).join('')}</ul></section>`;
     },
     settings: () => { const o = db.set, seg = (k, l, opts) => `<fieldset><legend>${l}</legend><div class="seg">${opts.map(([v, t]) => `<button type="button" data-set="${k}" data-v="${v}" aria-pressed="${o[k] === v}">${t}</button>`).join('')}</div></fieldset>`;
       return `<header class="top"><h1>Ayarlar</h1></header><section class="band form">
@@ -244,7 +283,7 @@
       ${seg('count', 'Tekrar sayımı', [['auto', 'Koç saysın'], ['tap', 'Ben dokunayım']])}
       <p class="how">Koç sayarken animasyonla aynı tempoda gidersin. Dokunmatik modda ekrana her dokunuş bir tekrar sayar.</p></section>
       <section class="band"><h2>Alet doluysa</h2>${Object.entries(EX).filter(([id, e]) => e.alt && inPlan.has(id)).map(([id, e]) => `<label class="pick" for="sw-${id}"><span>${e.n}</span><select id="sw-${id}" data-swap="${id}"><option value="">Olduğu gibi</option>${e.alt.map(a => `<option value="${a}" ${o.swap[id] === a ? 'selected' : ''}>${EX[a].n}</option>`).join('')}</select></label>`).join('')}</section>
-      <section class="band"><h2>Yedek</h2><p class="how">Kayıtların sadece bu cihazda durur. Telefon değiştirmeden önce yedek al.</p><div class="two"><button class="btn" data-export>Yedeği indir</button><label class="btn ghost" for="imp">Yedekten yükle<input id="imp" type="file" accept="application/json,.json"></label></div><p id="impmsg" role="status"></p></section>`; }
+      <section class="band"><h2>Yedek</h2><p class="how">Kayıtların sadece bu cihazda durur. Haftada bir yedek al, iCloud Drive gibi telefonun dışında bir yere kaydet.${db.backup ? ` Son yedek: ${dfmt.format(db.backup)}.` : ''}</p><div class="two"><button class="btn" data-export>Yedek al</button><label class="btn ghost" for="imp">Yedekten yükle<input id="imp" type="file" accept="application/json,.json"></label></div><p id="impmsg" role="status"></p></section>`; }
   };
   function show(t = tab, keep) {
     tab = t; $('#view').innerHTML = V[t]();
@@ -471,7 +510,11 @@
   document.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
     if (d.p) return P && act[d.p]();
-    if (d.tab) return show(d.tab);
+    if (d.tab) { foodDay = null; shownDays = 14; return show(d.tab); }
+    if (d.hist) return historySheet(d.hist);
+    if (d.edit) { foodDay = d.edit === key() ? null : d.edit; sheet.close(); return show('food'); }
+    if ('back' in d) { foodDay = null; return show('progress'); }
+    if ('more' in d) { shownDays += 28; return show('progress', true); }
     if (d.ex) return exSheet(d.ex);
     if (d.day) return daySheet(d.day);
     if (d.short) { db.set.short = d.short === '1'; save(); show('today', true); if (d.in) daySheet(d.in); return; }
@@ -498,8 +541,9 @@
     if (d.feel) { P.feel[step().log.ex] = d.feel; $$('[data-feel]').forEach(x => x.setAttribute('aria-pressed', x === b)); db.active.feel = P.feel; return save(); }
     if (d.set) { db.set[d.set] = d.v; save(); return show('settings', true); }
     if ('test' in d) { unlock(); beep(); say('Hazırsan başlayalım. Üç, iki, bir.', true); $('#voicemsg').textContent = db.set.voice !== 'koc' ? '' : !synth ? 'Bu tarayıcı konuşmayı desteklemiyor, bip sesleri çalışır.' : voice ? '' : 'Cihazında Türkçe ses bulunamadı. Telefon ayarlarından Türkçe konuşma sesini indir.'; return; }
-    if (d.del) { if (confirm('Bu antrenman kaydı silinsin mi?')) { db.sessions = db.sessions.filter(x => x.at !== +d.del); save(); show('progress', true); } return; }
-    if ('export' in d) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(db, null, 1)], { type: 'application/json' })); a.download = 'antrenman-yedek.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+    if (d.del) { if (confirm('Bu antrenman kaydı silinsin mi?')) { db.sessions = db.sessions.filter(x => x.at !== +d.del); save(); if (sheet.open) sheet.close(); show('progress', true); } return; }
+    if ('export' in d) return backup();
+    if ('later' in d) { db.backup = Date.now() - 5 * DAY; save(); return show('today', true); } // 2 gün sonra yine sor
   });
   document.addEventListener('change', async e => {
     const t = e.target;

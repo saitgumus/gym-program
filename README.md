@@ -9,6 +9,7 @@ Haftalık programını adım adım yürüten kişisel antrenman uygulaması. Tel
 - **Süre tutar:** Dinlenme, EMOM, AMRAP, aralıklı çalışma ve chipper için ayrı sayaç.
 - **Hatırlar:** Kaldırdığın ağırlığı kaydeder, bir sonraki sefer için hedef önerir.
 - **Hedefe götürür:** Hedef kilona göre günlük kalori, protein ve adım hesaplar; yediğini tek dokunuşla ekler, her gün iki öğünlük öneri sunar.
+- **Geçmişi tutar:** Her günün yemeği, suyu, antrenmanı ve kiloları İlerleme > Günlerim'de; geçmiş günler düzenlenebilir.
 - **Uyum sağlar:** Vaktin azsa kısa sürüm, alet doluysa yerine başka hareket.
 
 Ekran rengi ne yapacağını söyler: sarı ısınma, kırmızı çalışma, mavi dinlenme, yeşil soğuma.
