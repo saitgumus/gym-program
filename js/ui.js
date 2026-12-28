@@ -4,18 +4,23 @@
   const esc = v => String(v).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const clock = s => { s = Math.max(0, Math.round(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
   const num = v => Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
+  // skor yalnızca aynı içerikteki blokla kıyaslanır
+  const blockSig = b => digest([b.type, b.secs, b.items]), same = (r, name, sig) => r.name === name && (!r.sig || r.sig === sig);
   const half = v => Math.round(v * 2) / 2;
 
   /* ---------- Kayıt (yalnızca bu cihazda) ---------- */
-  const KEY = 'antrenman-esim', blank = () => ({ sessions: [], weights: [], active: null, set: { voice: 'koc', count: 'auto', short: false, swap: {}, speed: {} } });
+  const KEY = 'antrenman-esim', blank = () => ({ sessions: [], weights: [], active: null, seen: '', set: { voice: 'koc', count: 'auto', short: false, swap: {}, speed: {} } });
+  const day = id => PROGRAM.find(d => d.id === id);
+  const sigOf = (id, short) => digest(blocksOf(day(id), short));
   let db = blank();
   const obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {}, fin = v => Number.isFinite(+v) ? +v : 0;
   function clean(raw) { // içe aktarılan dosya dahil her veriyi beklenen biçime indirir
     const o = blank(), r = obj(raw), s = obj(r.set);
-    o.sessions = (Array.isArray(r.sessions) ? r.sessions : []).filter(x => x && !isNaN(new Date(x.at)) && PROGRAM.some(d => d.id === x.day)).map(x => ({
-      at: +new Date(x.at), day: x.day, short: !!x.short, secs: fin(x.secs), done: !!x.done, results: (Array.isArray(x.results) ? x.results : []).filter(q => q && q.name).map(q => ({ name: String(q.name), v: fin(q.v), kind: q.kind === 'time' ? 'time' : 'rounds', text: String(q.text) })),
+    o.sessions = (Array.isArray(r.sessions) ? r.sessions : []).filter(x => x && !isNaN(new Date(x.at)) && x.day).map(x => ({
+      // ad kayıtta durur: gün programdan çıksa da geçmiş okunur
+      at: +new Date(x.at), day: String(x.day), plan: String(x.plan || 'crossfit-1'), name: String(x.name || day(x.day)?.name || 'Antrenman'), extra: !!(x.extra ?? day(x.day)?.extra), short: !!x.short, secs: fin(x.secs), done: !!x.done, results: (Array.isArray(x.results) ? x.results : []).filter(q => q && q.name).map(q => ({ name: String(q.name), v: fin(q.v), kind: q.kind === 'time' ? 'time' : 'rounds', text: String(q.text), sig: q.sig ? String(q.sig) : '' })),
       feel: Object.fromEntries(Object.entries(obj(x.feel)).filter(([k, v]) => EX[k] && FEEL[v])),
-      log: Object.fromEntries(Object.entries(obj(x.log)).filter(([k, v]) => EX[k] && Array.isArray(v)).map(([k, v]) => [k, v.filter(Boolean).map(q => ({ w: fin(q.w), r: fin(q.r) }))]))
+      log: Object.fromEntries(Object.entries(obj(x.log)).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, v.filter(Boolean).map(q => ({ w: fin(q.w), r: fin(q.r) }))]))
     })).sort((a, b) => a.at - b.at);
     o.weights = (Array.isArray(r.weights) ? r.weights : []).filter(x => x && fin(x.kg) > 0 && !isNaN(new Date(x.at))).map(x => ({ at: +new Date(x.at), kg: fin(x.kg) })).sort((a, b) => a.at - b.at);
     if (['koc', 'bip', 'sessiz'].includes(s.voice)) o.set.voice = s.voice;
@@ -23,7 +28,10 @@
     o.set.short = !!s.short;
     for (const [k, v] of Object.entries(obj(s.swap))) if (EX[k]?.alt?.includes(v)) o.set.swap[k] = v;
     for (const [k, v] of Object.entries(obj(s.speed))) if (EX[k] && v >= .5 && v <= 2) o.set.speed[k] = +v;
-    const a = r.active; if (a && PROGRAM.some(d => d.id === a.day) && fin(a.i) >= 0) o.active = { ...a, log: obj(a.log), feel: obj(a.feel), results: Array.isArray(a.results) ? a.results : [] };
+    o.seen = String(r.seen || '');
+    const a = r.active; if (a && PROGRAM.some(d => d.id === a.day) && fin(a.i) >= 0 && (!a.sig || a.sig === sigOf(a.day, a.short))) o.active = { ...a, log: obj(a.log), feel: obj(a.feel), results: Array.isArray(a.results) ? a.results : [] };
+    // program değişmişse kaldığı adım tutmaz; girilen ağırlıklar yarım kayıt olarak saklanır
+    else if (a && Object.keys(obj(a.log)).length) o.sessions = clean({ sessions: [...o.sessions, { ...a, at: fin(a.at) || Date.now(), secs: fin(a.total) / 1000, done: false }] }).sessions;
     return o;
   }
   const FEEL = { kolay: 'Kolaydı', tam: 'Tam', zor: 'Zordu' };
@@ -31,9 +39,8 @@
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* depolama kapalı */ } };
 
   const swap = id => db.set.swap[id] || id;
-  const day = id => PROGRAM.find(d => d.id === id);
   const main = PROGRAM.filter(d => !d.extra);
-  function nextDay() { const l = [...db.sessions].reverse().find(s => !day(s.day).extra); return l ? main[(main.findIndex(d => d.id === l.day) + 1) % main.length] : main[0]; }
+  function nextDay() { const l = [...db.sessions].reverse().find(s => !s.extra && s.plan === PLAN.id); return l ? main[(main.findIndex(d => d.id === l.day) + 1) % main.length] : main[0]; }
   const monday = (d = new Date()) => { const m = new Date(d); m.setHours(0, 0, 0, 0); m.setDate(m.getDate() - (m.getDay() + 6) % 7); return m; };
   const lastLog = ex => { const s = [...db.sessions].reverse().find(x => x.log[ex]?.some(q => q.w > 0)); return s && { top: Math.max(...s.log[ex].map(q => q.w)), feel: s.feel[ex], sets: s.log[ex], at: s.at }; };
   const stepOf = ex => ex === 'goblet' ? 2 : 2.5;
@@ -62,8 +69,7 @@
     const u = new SpeechSynthesisUtterance(text); u.lang = 'tr-TR'; if (voice) u.voice = voice; u.rate = 1.08; synth.speak(u);
   }
   const buzz = p => navigator.vibrate?.(p);
-  const SAY = { run: 'Hafif koşu', walk: 'Yürüyüş', burpee: 'Börpi', pullup: 'Barfiks', plank: 'Plank', sideplank: 'Yan plank', hollow: 'Çukur duruş', walkout: 'Adımla börpi', quad: 'Ön bacak esnetme', hamstring: 'Arka bacak esnetme', chest: 'Göğüs esnetme', shoulder: 'Omuz esnetme', lat: 'Yana uzanma', hip9090: 'Kalça esnetme', child: 'Çocuk duruşu', breath: 'Nefes. Dört saniye al, iki tut, altı ver', deadbug: 'Ters böcek' };
-  const spoken = id => SAY[id] || EX[id].tr;
+  const spoken = id => EX[id].say || EX[id].tr;
   const amount = it => it.cal ? `${it.cal} kalori` : it.secs ? `${it.secs >= 60 ? num(it.secs / 60) + ' dakika' : it.secs + ' saniye'}` : `${it.reps} tekrar`;
   const itemText = it => it.reps || it.cal ? amount(it) : '';
 
@@ -90,29 +96,30 @@
 
   const V = {
     today() {
-      const d = nextDay(), a = db.active, sh = db.set.short, m = monday(), wk = db.sessions.filter(s => s.at >= +m), cnt = wk.filter(s => !day(s.day).extra).length, today = new Date().toDateString();
+      const d = nextDay(), a = db.active, sh = db.set.short, m = monday(), wk = db.sessions.filter(s => s.at >= +m), cnt = wk.filter(s => !s.extra).length, today = new Date().toDateString();
       const names = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
       return `<section class="hero">
-        <div class="heroin"><div><p>${db.sessions.length ? 'Sıradaki antrenman' : 'İlk antrenmanın'}</p><h1>${d.name}</h1><p>${d.sub}</p></div>
+        <div class="heroin"><div><p>${db.sessions.some(s => s.plan === PLAN.id) ? 'Sıradaki antrenman' : db.sessions.length ? 'Yeni programın ilk antrenmanı' : 'İlk antrenmanın'}</p><h1>${d.name}</h1><p>${d.sub}</p></div>
         <div class="stage" data-loop="${d.fig}">${Figure.svg(d.fig, .5, EX[d.fig].n)}</div>
         <div class="go"><div class="seg" role="group" aria-label="Süre"><button data-short="0" aria-pressed="${!sh}">Tam, ${estimate(d, false)} dk</button><button data-short="1" aria-pressed="${sh}">Kısa, ${estimate(d, true)} dk</button></div>
         <button class="big" data-start="${d.id}">${ic('play')}Başla</button></div></div></section>
+      ${PLAN.note && db.seen !== PLAN.rev && db.sessions.length ? `<section class="band resume"><p><b>Program güncellendi.</b> ${PLAN.note}</p><button class="btn" data-seen>Tamam</button></section>` : ''}
       ${a ? `<section class="band resume"><p><b>${day(a.day).name}</b> yarım kaldı.</p><div class="two"><button class="btn" data-resume>Devam et</button><button class="btn ghost" data-drop>Sil</button></div></section>` : ''}
-      <section class="band"><h2>${cnt >= 4 ? 'Bu hafta tamam: 4 antrenman' : `Bu hafta ${cnt}/4 antrenman`}</h2>
-        <ol class="week">${names.map((n, i) => { const x = new Date(m); x.setDate(m.getDate() + i); const s = wk.filter(q => new Date(q.at).toDateString() === x.toDateString()); return `<li class="${s.length ? (s.some(q => !day(q.day).extra) ? 'on' : 'soft') : ''} ${x.toDateString() === today ? 'now' : ''}"><span>${x.getDate()}</span>${n}</li>`; }).join('')}</ol></section>
-      <section class="band"><h2>Tüm antrenmanlar</h2><div class="days">${PROGRAM.map(x => `<button data-day="${x.id}">${Figure.svg(x.fig, x.id === 'rest' ? 0 : .45)}<span><b>${x.name}</b><small>${x.sub}</small></span><i>${estimate(x, sh)} dk</i></button>`).join('')}</div>
-      <p class="hint">Önerilen günler: Pazartesi, Çarşamba, Cuma, Cumartesi. Karnında baskı ya da ağrı hissedersen dur ve hareketi hafiflet.</p></section>`;
+      <section class="band"><h2>${cnt >= main.length ? `Bu hafta tamam: ${cnt} antrenman` : `Bu hafta ${cnt}/${main.length} antrenman`}</h2>
+        <ol class="week">${names.map((n, i) => { const x = new Date(m); x.setDate(m.getDate() + i); const s = wk.filter(q => new Date(q.at).toDateString() === x.toDateString()); return `<li class="${s.length ? (s.some(q => !q.extra) ? 'on' : 'soft') : ''} ${x.toDateString() === today ? 'now' : ''}"><span>${x.getDate()}</span>${n}</li>`; }).join('')}</ol></section>
+      <section class="band"><h2>${PLAN.name}</h2><div class="days">${PROGRAM.map(x => `<button data-day="${x.id}" class="${x.extra ? 'ex' : ''}">${Figure.svg(x.fig, x.extra ? 0 : .45)}<span><b>${x.name}</b><small>${x.sub}</small></span><i>${estimate(x, sh)} dk</i></button>`).join('')}</div>
+      <p class="hint">${PLAN.when ? `Önerilen günler: ${PLAN.when}. ` : ''}Karnında baskı ya da ağrı hissedersen dur ve hareketi hafiflet.</p></section>`;
     },
     moves: () => `<header class="top"><h1>Hareketler</h1><p>Birine dokun, nasıl yapıldığını izle.</p></header><section class="band"><div class="lib">${Object.entries(EX).map(([id, e]) => `<button data-ex="${id}">${Figure.svg(id, .4)}<b>${e.n}</b><small>${e.tr}</small></button>`).join('')}</div></section>`,
     progress() {
-      const s = [...db.sessions].reverse(), lifts = Object.keys(EX).filter(k => EX[k].load), w = db.weights, lw = w.at(-1);
+      const s = [...db.sessions].reverse(), lifts = Object.keys(EX).filter(k => EX[k].load && (lastLog(k) || PROGRAM.some(d => d.blocks.some(b => b.ex === k)))), w = db.weights, lw = w.at(-1);
       const total = s.reduce((t, x) => t + x.secs, 0);
       const chart = pts => { const v = pts.map(p => p.kg), lo = Math.min(...v) - .5, hi = Math.max(...v) + .5, t0 = pts[0].at, t1 = pts.at(-1).at, xy = pts.map(p => [4 + 92 * (t1 > t0 ? (p.at - t0) / (t1 - t0) : .5), 36 - 32 * (p.kg - lo) / (hi - lo)]); return `<svg class="line" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Kilo değişimi, ${num(v[0])} kilodan ${num(v.at(-1))} kiloya"><polyline points="${xy.map(p => p.join()).join(' ')}"/></svg><p class="ends"><span>${dfmt.format(t0)}, ${num(v[0])} kg</span><span>${dfmt.format(t1)}, ${num(v.at(-1))} kg</span></p>`; };
       return `<header class="top"><h1>İlerleme</h1><p>${s.length ? `${s.length} antrenman, toplam ${total >= 3600 ? num(total / 3600) + ' saat' : Math.round(total / 60) + ' dakika'}` : 'İlk antrenmanından sonra burası dolmaya başlar.'}</p></header>
       <section class="band"><h2>Ağırlıklar</h2><ul class="rows">${lifts.map(id => { const l = lastLog(id), best = Math.max(0, ...db.sessions.flatMap(x => (x.log[id] || []).map(q => q.w))); return `<li><button data-ex="${id}"><span>${EX[id].n}<small>${l ? 'Son: ' + l.sets.map(q => `${num(q.w)}×${q.r}`).join(', ') : 'Henüz kayıt yok'}</small></span><b>${best ? num(best) + ' kg' : '–'}</b></button></li>`; }).join('')}</ul></section>
       <section class="band"><h2>Vücut ağırlığı</h2>${w.length > 1 ? chart(w.slice(-30)) : `<p class="how">${lw ? `Son: ${num(lw.kg)} kg, ${dfmt.format(lw.at)}. Bir ölçüm daha gir, çizgi başlasın.` : 'Haftada bir, sabah aç karnına tartıl.'}</p>`}
       <form id="kg"><label for="kgin">Bugünkü kilon</label><div class="two"><input id="kgin" inputmode="decimal" autocomplete="off" placeholder="kg" required><button class="btn">Kaydet</button></div><p id="kgerr" role="alert"></p></form></section>
-      <section class="band"><h2>Geçmiş</h2>${s.length ? `<ul class="rows hist">${s.map(x => `<li><div><span>${day(x.day).name}${x.short ? ' (kısa)' : ''}<small>${dfmt.format(x.at)}, ${Math.max(1, Math.round(x.secs / 60))} dk${x.done ? '' : ', yarım'}${x.results.map(r => `, ${esc(r.name)}: ${esc(r.text)}`).join('')}</small></span><button class="icon" data-del="${x.at}" aria-label="Kaydı sil">${ic('close')}</button></div></li>`).join('')}</ul>` : '<p class="how">Henüz kayıt yok.</p>'}</section>`;
+      <section class="band"><h2>Geçmiş</h2>${s.length ? `<ul class="rows hist">${s.map(x => `<li><div><span>${esc(x.name)}${x.short ? ' (kısa)' : ''}<small>${dfmt.format(x.at)}, ${Math.max(1, Math.round(x.secs / 60))} dk${x.done ? '' : ', yarım'}${x.results.map(r => `, ${esc(r.name)}: ${esc(r.text)}`).join('')}</small></span><button class="icon" data-del="${x.at}" aria-label="Kaydı sil">${ic('close')}</button></div></li>`).join('')}</ul>` : '<p class="how">Henüz kayıt yok.</p>'}</section>`;
     },
     settings: () => { const o = db.set, seg = (k, l, opts) => `<fieldset><legend>${l}</legend><div class="seg">${opts.map(([v, t]) => `<button type="button" data-set="${k}" data-v="${v}" aria-pressed="${o[k] === v}">${t}</button>`).join('')}</div></fieldset>`;
       return `<header class="top"><h1>Ayarlar</h1></header><section class="band form">
@@ -154,7 +161,7 @@
   }
 
   /* ---------- Oynatıcı ---------- */
-  let P = null; const box = $('#player');
+  let P = null, stale = false; const box = $('#player');
   const step = () => P.steps[P.i];
   const cur = () => { const s = step(), it = s.items ? s.items[P.k] : s; return { ...it, ex: swap(it.ex) }; };
   const speed = ex => db.set.speed[ex] || 1;
@@ -163,7 +170,7 @@
   function start(id, from) {
     unlock(); if (sheet.open) sheet.close();
     const short = from ? !!from.short : db.set.short, d = day(id), steps = buildSteps(d, short);
-    P = { day: d, short, steps, i: 0, total: from?.total || 0, blk: 0, log: from?.log || {}, feel: from?.feel || {}, results: from?.results || [], target: {}, last: Date.now(), paused: false };
+    P = { day: d, sig: sigOf(id, short), short, steps, i: 0, total: from?.total || 0, blk: 0, log: from?.log || {}, feel: from?.feel || {}, results: from?.results || [], target: {}, last: Date.now(), paused: false };
     for (const s of steps) if (s.sets && !P.target[s.ex]) P.target[s.ex] = advice(s.ex).w;
     for (const [k, v] of Object.entries(P.log)) { const l = v.filter(Boolean).at(-1); if (l) P.target[k] = l.w; }
     box.hidden = false; document.body.classList.add('playing'); awake();
@@ -178,7 +185,7 @@
     if (!i || s0.bi !== prev.bi) { P.blk = 0; P.cut = false; }
     Object.assign(P, { i, lead: (s0.lead || 0) * 1000, t: 0, rt: 0, count: 0, k: 0, rounds: 0, free: false, sec: null, paused: false });
     if (s0.sets) { const l = P.log[s0.ex]; P.w = l?.[s0.set - 1]?.w ?? P.target[s0.ex]; }
-    db.active = { day: P.day.id, short: P.short, i, total: P.total, blk: P.blk, cut: P.cut, log: P.log, feel: P.feel, results: P.results }; save();
+    db.active = { day: P.day.id, plan: PLAN.id, name: P.day.name, extra: !!P.day.extra, sig: P.sig, at: Date.now(), short: P.short, i, total: P.total, blk: P.blk, cut: P.cut, log: P.log, feel: P.feel, results: P.results }; save();
     renderStep(); announce(flush);
   }
   function announce(flush) {
@@ -198,7 +205,7 @@
   function complete(flush) {
     const s = step(); setDone();
     // atlanan hareket varsa skor yazılmaz; geri dönülüp tekrarlanan blok eskisinin yerine geçer
-    const score = r => { P.results = [...P.results.filter(q => q.name !== r.name), r]; };
+    const score = r => { r.sig = blockSig(blocksOf(P.day, P.short)[s.bi]); P.results = [...P.results.filter(q => q.name !== r.name), r]; };
     if (s.type === 'amrap' && P.rounds + P.k) score({ name: s.block, kind: 'rounds', v: P.rounds + P.k / 10, text: `${P.rounds} tur${P.k ? ` + ${P.k} hareket` : ''}` });
     if (s.last && !P.cut) score({ name: s.block, kind: 'time', v: P.blk / 1000, text: clock(P.blk / 1000) });
     beep(1175, 260); buzz(120); enter(P.i + 1, flush);
@@ -249,7 +256,7 @@
     const pp = `<button class="icon" id="pp" data-p="pause" aria-label="Duraklat">${ic('pause')}</button>`;
     let html;
     if (s.type === 'intro') {
-      const id = swap(s.b.ex || s.b.items[0].ex), ad = s.b.type === 'sets' ? advice(s.b.ex) : null, prev = [...db.sessions].reverse().flatMap(x => x.results).find(r => r.name === s.b.name);
+      const id = swap(s.b.ex || s.b.items[0].ex), ad = s.b.type === 'sets' ? advice(s.b.ex) : null, prev = [...db.sessions].reverse().flatMap(x => x.results).find(r => same(r, s.b.name, blockSig(s.b)));
       html = `<div class="stage" id="fig" data-id="${id}">${Figure.svg(id, .5)}</div><div class="info"><p class="kind">${KIND[s.k]}</p><h2>${s.b.name}</h2>${listHTML(s.b)}${s.b.note ? `<p class="how">${s.b.note}</p>` : ''}${ad ? `<p class="how"><b>Hedef ${num(ad.w)} kg.</b> ${ad.why}</p>` : ''}${prev ? `<p class="how"><b>Geçen sefer ${esc(prev.text)}.</b> Bugün geçmeye çalış.</p>` : ''}</div>${ctl('<button class="big" data-p="done">Hazırım</button>')}`;
     } else {
       const nx = P.steps[P.i + 1], it = rest && s.type === 'rest' ? null : cur(), showId = s.type === 'rest' || P.free ? (nx ? (nx.type === 'intro' ? swap(nx.b.ex || nx.b.items[0].ex) : swap(nx.items ? nx.items[0].ex : nx.ex)) : null) : it.ex, id = showId || swap('walk'), e = EX[id];
@@ -309,12 +316,12 @@
     el.firstElementChild.innerHTML = Figure.draw(id, ph);
   }
   function record(done) {
-    const s = { at: Date.now(), day: P.day.id, short: P.short, secs: Math.round(P.total / 1000), done, results: P.results, feel: P.feel, log: P.log };
-    const before = db.sessions; const cmp = P.results.map(r => ({ ...r, prev: [...before].reverse().filter(x => x.short === P.short).flatMap(x => x.results).find(q => q.name === r.name) }));
+    const s = { at: Date.now(), day: P.day.id, plan: PLAN.id, name: P.day.name, extra: !!P.day.extra, short: P.short, secs: Math.round(P.total / 1000), done, results: P.results, feel: P.feel, log: P.log };
+    const before = db.sessions; const cmp = P.results.map(r => ({ ...r, prev: [...before].reverse().flatMap(x => x.results).find(q => same(q, r.name, r.sig)) }));
     const prs = Object.entries(P.log).map(([ex, l]) => { const top = Math.max(0, ...l.filter(Boolean).map(q => q.w)), old = Math.max(0, ...before.flatMap(x => (x.log[ex] || []).map(q => q.w))); return { ex, top, old, l }; });
     db = clean({ ...db, sessions: [...before, s], active: null }); save(); return { s, cmp, prs };
   }
-  function stop() { clearInterval(P.timer); P = null; synth?.cancel(); lock?.release?.().catch(() => { }); lock = null; box.hidden = true; box.innerHTML = ''; document.body.classList.remove('playing'); show('today'); }
+  function stop() { clearInterval(P.timer); P = null; synth?.cancel(); lock?.release?.().catch(() => { }); lock = null; box.hidden = true; box.innerHTML = ''; document.body.classList.remove('playing'); if (stale) return location.reload(); show('today'); }
   function finish(done) {
     P.done = true; const { s, cmp, prs } = record(done), vol = prs.reduce((t, p) => t + p.l.filter(Boolean).reduce((a, q) => a + q.w * q.r, 0), 0), nd = nextDay();
     beep(1047, 200); setTimeout(() => beep(1319, 200), 180); setTimeout(() => beep(1568, 400), 360); buzz([100, 60, 200]);
@@ -354,6 +361,7 @@
     if (d.start) { if (db.active && !confirm('Yarım kalan antrenman silinip yenisi başlayacak. Devam edilsin mi?')) return; return start(d.start); }
     if ('resume' in d) return start(db.active.day, db.active);
     if ('drop' in d) { if (confirm('Yarım kalan antrenman silinsin mi?')) { db.active = null; save(); show('today', true); } return; }
+    if ('seen' in d) { db.seen = PLAN.rev; save(); return show('today', true); }
     if ('close' in d) return sheet.close();
     if (d.q) { P.held = false; sheet.close(); if (d.q === 'save') return finish(false); if (d.q === 'drop') { db.active = null; save(); } else { db.active.total = P.total; db.active.blk = P.blk; save(); } return stop(); }
     if (d.lg) { const s = step().log, v = parseFloat($(`#lg-${d.lg}`).value.replace(',', '.')) || 0; return setLog(d.lg, v + d.d * (d.lg === 'w' ? stepOf(s.ex) : 1)); }
@@ -373,5 +381,9 @@
   document.addEventListener('keydown', e => { if (!P || P.done || sheet.open || /INPUT|SELECT|BUTTON/.test(e.target.tagName)) return; if (e.code === 'Space') { e.preventDefault(); act.stage(); } if (e.key === 'Enter') act.done(); if (e.key === 'ArrowRight') act.skip(); if (e.key === 'ArrowLeft') act.prev(); });
 
   show(); requestAnimationFrame(frame);
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    // yeni sürüm hazır olunca yenile; antrenman sürüyorsa bitmesini bekle
+    if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { if (P || sheet.open) stale = true; else location.reload(); });
+    navigator.serviceWorker.register('sw.js').then(r => document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (stale && !P) location.reload(); else r.update().catch(() => { }); })).catch(() => { });
+  }
 })();

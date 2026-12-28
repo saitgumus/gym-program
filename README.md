@@ -24,13 +24,25 @@ python3 -m http.server 8000
 
 Telefona kurmak için siteyi aç, tarayıcı menüsünden **Ana ekrana ekle** de.
 
+## Programı değiştirme
+
+Claude Code'a bu depoda ne istediğini yaz, örneğin "Cuma gününe hip thrust ekle". Adımlar `CLAUDE.md` içinde. Elle değiştirirsen sonunda şunu çalıştır:
+
+```bash
+node tools/check.js
+```
+
+Bu komut hataları bulur ve telefonun yeni sürümü almasını sağlar.
+
 ## Dosyalar
 
 | Dosya | İçerik |
 | --- | --- |
-| `js/program.js` | Hareketler, günler, set ve tekrarlar. Programı değiştirmek için burayı düzenle. |
+| `js/plan.js` | Güncel program: günler, set ve tekrarlar |
+| `js/exercises.js` | Hareket kütüphanesi: ipuçları, tempo, sık hatalar |
+| `js/engine.js` | Programı adımlara çevirir |
 | `js/figure.js` | Hareket animasyonları |
-| `js/app.js` | Ekranlar, sayaçlar, koç sesi, kayıt |
+| `js/ui.js` | Ekranlar, sayaçlar, koç sesi, kayıt |
 | `sw.js` | Çevrimdışı önbellek |
 | `gym-program.md` | Programın ilk metni |
 

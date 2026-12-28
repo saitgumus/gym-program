@@ -25,6 +25,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       
+      - name: Programı denetle
+        run: node tools/check.js --ci
+      
       - name: Setup Pages
         uses: actions/configure-pages@v4
       

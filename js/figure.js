@@ -164,7 +164,7 @@ const Figure = (() => {
 
   /** id: hareket, ph: 0..1 döngü evresi → SVG içeriği */
   function draw(id, ph = 0) {
-    const m = M[id], o = pose(m, ph), d = dir(o.t), [back, fore] = props(m, o, ph);
+    const m = M[id] || M[EX[id].fig], o = pose(m, ph), d = dir(o.t), [back, fore] = props(m, o, ph);
     const s = o.s, nd = dir(o.t + o.n), head = [s[0] + d[0] * 6 + nd[0] * 14, s[1] + d[1] * 6 + nd[1] * 14], perp = [d[1], -d[0]];
     const mid = [(o.h[0] + s[0]) / 2 + perp[0] * o.c * 2, (o.h[1] + s[1]) / 2 + perp[1] * o.c * 2];
     const torso = `<path d="M${r1(o.h[0])} ${r1(o.h[1])}Q${r1(mid[0])} ${r1(mid[1])} ${r1(s[0])} ${r1(s[1])}" stroke="${K.shirt}" stroke-width="${m.front ? 30 : 21}"/>`;
@@ -185,3 +185,4 @@ const Figure = (() => {
   const svg = (id, ph = .5, label = '') => `<svg class="fig" viewBox="8 -22 224 208" role="img" aria-label="${label}" fill="none" stroke-linecap="round" stroke-linejoin="round">${draw(id, ph)}</svg>`;
   return { draw, svg, ids: Object.keys(M) };
 })();
+if (typeof module !== 'undefined') module.exports = { Figure };
