@@ -2,7 +2,7 @@
 /* Programı denetler, sw.js sürümünü günceller, özet basar. --ci: yazmaz, sürüm eskiyse hata verir. */
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const root = path.join(__dirname, '..'), at = f => path.join(root, f);
-const { EX, PLAN, PROGRAM, buildSteps, estimate } = require('../js/engine.js'), { Figure } = require('../js/figures.js');
+const { EX, PLAN, PROGRAM, buildSteps, estimate } = require('../js/engine.js'), { Figure } = require('../js/figures.js'), { MEALS } = require('../js/meals.js');
 const errs = [], bad = (w, m) => errs.push(`${w}: ${m}`), pos = v => Number.isInteger(v) && v > 0;
 const TYPES = { seq: ['items'], rounds: ['rounds', 'items'], sets: ['ex', 'sets', 'reps', 'rest'], emom: ['rounds', 'items'], interval: ['rounds', 'on', 'off', 'items'], amrap: ['secs', 'items'], fortime: ['items'] };
 
@@ -42,6 +42,7 @@ for (const d of PROGRAM) for (const short of [false, true]) {
     if (b.between) item(w, b.between);
   });
 }
+for (const m of MEALS) for (const o of m.opts) if (!o.id || !o.name || !pos(o.kcal) || !pos(o.p) || !o.items?.length || o.p * 4 > o.kcal) bad(`Öğün ${m.id}/${o.id}`, 'alan eksik ya da kalori/protein tutarsız');
 if (errs.length) { console.error('HATA\n- ' + [...new Set(errs)].join('\n- ')); process.exit(1); }
 
 const sw = fs.readFileSync(at('sw.js'), 'utf8'), files = eval(sw.match(/FILES = (\[.*?\])/s)[1]), h = crypto.createHash('sha256');

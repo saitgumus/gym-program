@@ -29,8 +29,8 @@ const PLAN = {
   id: 'salon-1',
   rev: '2026-12-28',
   name: 'Kas koru, yağ yak',
-  note: 'Yeni programın site salonuna göre hazır. İlk 2 hafta Kısa sürümü yap, sonra Tam sürüme geç.',
-  when: 'Çarşamba, Perşembe, Cumartesi, Pazar. Evde bant günü Pazartesi, isteğe bağlı',
+  note: 'Yeni programın site salonuna göre hazır. İlk 2 hafta Kısa sürümü yap, sonra Tam sürüme geç. Beslenme sekmesinden hedefini gir.',
+  when: 'Çarşamba, Perşembe, Cumartesi, Pazar. Pazartesi evde bant, Salı ve Cuma tempolu yürüyüş',
   days: [
     { id: 'ust1', name: 'Üst vücut: makine', sub: 'Göğüs, sırt ve omuz', fig: 'chestpress', blocks: [
       ...warmup({ ex: 'passthrough', reps: 10 }, { ex: 'birddog', reps: 10 }),

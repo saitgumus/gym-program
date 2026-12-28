@@ -15,6 +15,12 @@ Kullanıcı yeni programı ya da değişikliği sohbette söyler ("Cuma'ya hip t
 
 Yeni program yazarken önce sor: haftada kaç gün, kaç dakika, hangi ekipman, ağrı ya da kısıt var mı. Zaten söylediyse tekrar sorma. Kullanıcı ilerlemesini uygulamadaki yedek dosyasıyla (Ayarlar > Yedek) paylaşabilir; ağırlık hedeflerini ona göre belirle.
 
+## Beslenme
+
+- Öğün seçenekleri, hızlı eklemeler ve kurallar `js/meals.js` içinde. Aynı öğünün seçenekleri kalori ve proteinde birbirine yakın olsun.
+- Kalori, protein ve adım hedefi `js/ui.js` içindeki `budget()` ile telefonda hesaplanır. Alt sınırları (bazal metabolizmanın %95'i, haftada en fazla %1 kayıp) gevşetme.
+- Kullanıcının kilosu, hedefi ve tarihi telefonda durur; koda ya da `note`'a yazma.
+
 ## Bozulmaması gerekenler
 
 - `EX` içinden hareket silme ve kimlik değiştirme: geçmiş ağırlıklar bu kimliklere bağlı.

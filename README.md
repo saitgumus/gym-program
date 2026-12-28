@@ -8,6 +8,7 @@ Haftalık programını adım adım yürüten kişisel antrenman uygulaması. Tel
 - **Sayar:** Koç tekrarları animasyonla aynı tempoda sesli sayar. İstersen kendin dokunarak sayarsın.
 - **Süre tutar:** Dinlenme, EMOM, AMRAP, aralıklı çalışma ve chipper için ayrı sayaç.
 - **Hatırlar:** Kaldırdığın ağırlığı kaydeder, bir sonraki sefer için hedef önerir.
+- **Hedefe götürür:** Hedef kilona göre günlük kalori, protein ve adım hesaplar; öğün seçenekleri sunar, gidişatı izler.
 - **Uyum sağlar:** Vaktin azsa kısa sürüm, alet doluysa yerine başka hareket.
 
 Ekran rengi ne yapacağını söyler: sarı ısınma, kırmızı çalışma, mavi dinlenme, yeşil soğuma.
@@ -40,6 +41,7 @@ Bu komut hataları bulur ve telefonun yeni sürümü almasını sağlar.
 | --- | --- |
 | `js/plan.js` | Güncel program: günler, set ve tekrarlar |
 | `js/exercises.js` | Hareket kütüphanesi: ipuçları, tempo, sık hatalar |
+| `js/meals.js` | Öğün seçenekleri |
 | `js/engine.js` | Programı adımlara çevirir |
 | `js/figures.js` | Hareket animasyonları |
 | `js/ui.js` | Ekranlar, sayaçlar, koç sesi, kayıt |

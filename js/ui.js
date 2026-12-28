@@ -9,7 +9,7 @@
   const half = v => Math.round(v * 2) / 2;
 
   /* ---------- Kayıt (yalnızca bu cihazda) ---------- */
-  const KEY = 'antrenman-esim', blank = () => ({ sessions: [], weights: [], active: null, seen: '', set: { voice: 'koc', count: 'auto', short: false, swap: {}, speed: {} } });
+  const KEY = 'antrenman-esim', blank = () => ({ sessions: [], weights: [], active: null, seen: '', goal: null, food: {}, set: { voice: 'koc', count: 'auto', short: false, swap: {}, speed: {} } });
   const day = id => PROGRAM.find(d => d.id === id);
   const sigOf = (id, short) => digest(blocksOf(day(id), short));
   let db = blank();
@@ -24,13 +24,15 @@
       feel: Object.fromEntries(Object.entries(obj(x.feel)).filter(([k, v]) => EX[k] && FEEL[v])),
       log: Object.fromEntries(Object.entries(obj(x.log)).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, v.filter(Boolean).map(q => ({ w: fin(q.w), r: fin(q.r) }))]))
     })).sort((a, b) => a.at - b.at);
-    o.weights = (Array.isArray(r.weights) ? r.weights : []).filter(x => x && fin(x.kg) > 0 && !isNaN(new Date(x.at))).map(x => ({ at: +new Date(x.at), kg: fin(x.kg) })).sort((a, b) => a.at - b.at);
+    o.weights = (Array.isArray(r.weights) ? r.weights : []).filter(x => x && fin(x.kg) > 0 && !isNaN(new Date(x.at))).map(x => ({ at: +new Date(x.at), kg: fin(x.kg), ...(fin(x.waist) > 0 ? { waist: fin(x.waist) } : {}) })).sort((a, b) => a.at - b.at);
     if (['koc', 'bip', 'sessiz'].includes(s.voice)) o.set.voice = s.voice;
     if (s.count === 'tap') o.set.count = 'tap';
     o.set.short = !!s.short;
     for (const [k, v] of Object.entries(obj(s.swap))) if (EX[k]?.alt?.includes(v)) o.set.swap[k] = v;
     for (const [k, v] of Object.entries(obj(s.speed))) if (EX[k] && v >= .5 && v <= 2) o.set.speed[k] = +v;
     o.seen = String(r.seen || '');
+    const g = r.goal; if (g && fin(g.kg) > 0 && fin(g.h) > 0 && fin(g.born) > 0 && /^\d{4}-\d\d-\d\d$/.test(g.date) && fin(g.start?.kg) > 0 && fin(g.start?.at) > 0) o.goal = { kg: fin(g.kg), date: g.date, h: fin(g.h), born: fin(g.born), sex: g.sex === 'k' ? 'k' : 'e', start: { kg: fin(g.start.kg), at: fin(g.start.at) } };
+    for (const [k, v] of Object.entries(obj(r.food))) if (/^\d{4}-\d\d-\d\d$/.test(k)) o.food[k] = { m: Object.fromEntries(MEALS.map(m => [m.id, m.opts.find(x => x.id === obj(v?.m)[m.id])?.id]).filter(q => q[1])), extra: (Array.isArray(v?.extra) ? v.extra : []).filter(Boolean).map(q => ({ n: String(q.n), kcal: fin(q.kcal), p: fin(q.p) })), water: fin(v?.water), steps: !!v?.steps };
     const a = r.active; if (a && PROGRAM.some(d => d.id === a.day) && fin(a.i) >= 0 && (!a.sig || a.sig === sigOf(a.day, a.short))) o.active = { ...a, log: obj(a.log), feel: obj(a.feel), results: Array.isArray(a.results) ? a.results : [] };
     // program değişmişse kaldığı adım tutmaz; girilen ağırlıklar yarım kayıt olarak saklanır
     else if (a && Object.keys(obj(a.log)).length) o.sessions = clean({ sessions: [...o.sessions, { ...a, at: fin(a.at) || Date.now(), secs: fin(a.total) / 1000, done: false }] }).sessions;
@@ -55,6 +57,66 @@
     if (l.feel === 'zor') return { w: l.top, why: `Geçen sefer ${num(l.top)} kg zordu. Aynı ağırlıkta kal, formu temizle.` };
     return { w: l.top, why: `Geçen sefer en yüksek ${num(l.top)} kg kaldırdın. Bugün de oradan devam.` };
   }
+
+  /* ---------- Hedef ve beslenme ---------- */
+  const DAY = 864e5, r50 = v => Math.round(v / 50) * 50;
+  const key = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const fromKey = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+  function trend() { // son ölçümden geriye 7 günün ortalaması; günlük su oynamasını yumuşatır
+    const l = db.weights.at(-1); if (!l) return null;
+    const w = db.weights.filter(x => l.at - x.at < 7 * DAY); return w.reduce((t, x) => t + x.kg, 0) / w.length;
+  }
+  /** Günlük kalori, protein ve adım hedefi. Mifflin-St Jeor × 1,4; 7700 kcal ≈ 1 kg.
+      Kalori, bazal metabolizmanın %95'inin altına inmez; açığın kalanı adımla kapanır. */
+  function budget() {
+    const g = db.goal; if (!g) return null;
+    const kg = trend() ?? g.start.kg, days = Math.max(0, Math.round((fromKey(g.date) - fromKey(key())) / DAY)), left = Math.max(0, kg - g.kg);
+    const bmr = 10 * kg + 6.25 * g.h - 5 * (new Date().getFullYear() - g.born) + (g.sex === 'k' ? -161 : 5), burn = bmr * 1.4;
+    const need = left < .3 ? 0 : days ? Math.min(left * 7700 / days, kg * .01 * 1100) : kg * .005 * 1100; // en fazla haftada vücut ağırlığının %1'i
+    const kcal = r50(Math.max(burn - need, bmr * .95, g.sex === 'k' ? 1300 : 1600)), gap = Math.max(0, need - (burn - kcal));
+    const steps = Math.min(11000, Math.round((7000 + gap / (kg * .00045)) / 500) * 500), extra = (steps - 7000) * kg * .00045;
+    const eta = kg - (left < .3 ? 0 : Math.min(left, (burn - kcal + extra) * days / 7700));
+    return { kg, days, left, kcal, p: Math.round(g.kg * 1.6 / 5) * 5, steps, water: Math.round(kg * .025 / .25), eta, pace: days ? left / days * 7 : 0 };
+  }
+  function status(b) {
+    const g = db.goal, end = fromKey(g.date), l = db.weights.at(-1), since = Date.now() - g.start.at;
+    if (b.left < .3) return 'Hedefine ulaştın. Şimdi iş bu kiloyu korumak.';
+    if (!b.days) return 'Hedef tarihin geldi. İlerleme sayfasından yeni bir tarih seç.';
+    if (!l || Date.now() - l.at > 8 * DAY) return 'Bir haftadır tartılmadın. Sabah aç karnına tartıl.';
+    if (since < 10 * DAY) return `Haftada ${num(b.pace)} kg gerekiyor. İlk hafta su da gider, sayı aldatmasın.`;
+    const rate = (g.start.kg - b.kg) / since * 7 * DAY, off = b.kg - (g.start.kg - (g.start.kg - g.kg) * Math.min(1, since / (end - g.start.at)));
+    if (rate > b.kg * .012) return `Haftada ${num(rate)} kg veriyorsun, bu fazla hızlı. Kasın gitmesin: günde 200 kcal ekle.`;
+    if (off > .5) return `Planın ${num(off)} kg gerisindesin. Porsiyonları tart, adımı tamamla.`;
+    return off < -.5 ? `Planın ${num(-off)} kg önündesin.` : 'Tam plandasın, aynen devam.';
+  }
+  const food = () => db.food[key()] ||= { m: {}, extra: [], water: 0, steps: false };
+  function eaten(f = db.food[key()]) {
+    const all = f ? [...MEALS.map(m => m.opts.find(o => o.id === f.m[m.id])).filter(Boolean), ...f.extra] : [];
+    return { kcal: all.reduce((t, x) => t + x.kcal, 0), p: all.reduce((t, x) => t + x.p, 0) };
+  }
+  function goalSheet() {
+    const g = db.goal, l = db.weights.at(-1), f = (id, label, v, attr = 'inputmode="decimal"') => `<label for="g-${id}">${label}<input id="g-${id}" ${attr} autocomplete="off" value="${esc(v ?? '')}"></label>`;
+    open(`${closeBtn}<div class="pad"><h2>Hedefin</h2><p class="how">Bu bilgiler sadece bu telefonda durur.</p><form id="goal" class="grid2" novalidate>
+      ${f('kg', 'Şu anki kilon (kg)', l ? num(l.kg) : '')}${f('waist', 'Bel (cm), isteğe bağlı', l?.waist ? num(l.waist) : '')}${f('to', 'Hedef kilo (kg)', g ? num(g.kg) : '')}${f('date', 'Hedef tarih', g?.date, 'type="date"')}${f('h', 'Boy (cm)', g?.h)}${f('born', 'Doğum yılı', g?.born, 'inputmode="numeric"')}
+      <label for="g-sex">Cinsiyet<select id="g-sex"><option value="e">Erkek</option><option value="k" ${g?.sex === 'k' ? 'selected' : ''}>Kadın</option></select></label>
+      <p id="gerr" role="alert"></p><button class="btn">Hedefi kaydet</button></form></div>`);
+  }
+  function saveGoal() {
+    const v = id => parseFloat($('#g-' + id).value.replace(',', '.')), kg = v('kg'), to = v('to'), h = v('h'), born = v('born'), waist = v('waist'), date = $('#g-date').value, y = new Date().getFullYear();
+    const days = date ? (fromKey(date) - fromKey(key())) / DAY : 0, bad = m => { $('#gerr').textContent = m; };
+    if (!(kg >= 40 && kg <= 300)) return bad('Şu anki kilonu kontrol et.');
+    if (!(h >= 130 && h <= 220)) return bad('Boyunu santimetre olarak yaz, örneğin 180.');
+    if (!(born > y - 100 && born <= y - 18)) return bad('Bu plan 18 yaş üstü için. Doğum yılını dört haneli yaz.');
+    if (!(to < kg)) return bad('Hedef kilo şu anki kilondan düşük olmalı.');
+    const min = 18.5 * (h / 100) ** 2; if (to < min) return bad(`Bu boy için ${num(Math.ceil(min))} kg altı sağlıklı değil.`);
+    if (!(days >= 7)) return bad('En az bir hafta sonrası için tarih seç.');
+    const max = kg * .01 * days / 7; if (kg - to > max + .05) return bad(`Bu süre için hedef fazla hızlı. O tarihe en fazla ${num(Math.floor(max * 2) / 2)} kg hedefle ya da tarihi ileri al.`);
+    if (waist && !(waist >= 40 && waist <= 200)) return bad('Bel ölçünü santimetre olarak yaz.');
+    addWeight(kg, waist);
+    const g = db.goal, same = g && g.kg === to && g.date === date;
+    db.goal = { kg: to, date, h, born, sex: $('#g-sex').value, start: same ? g.start : { kg, at: Date.now() } }; save(); sheet.close(); show(tab, true);
+  }
+  function addWeight(kg, waist) { const t = new Date().toDateString(), old = db.weights.find(x => new Date(x.at).toDateString() === t); db.weights = [...db.weights.filter(x => x !== old), { at: Date.now(), kg, ...(waist > 0 ? { waist } : old?.waist ? { waist: old.waist } : {}) }]; save(); }
 
   /* ---------- Ses ---------- */
   let ac; const synth = window.speechSynthesis;
@@ -81,12 +143,12 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && P) awake(); });
 
   /* ---------- Simgeler ---------- */
-  const I = { play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>', pause: '<path d="M8 5v14M16 5v14" stroke-width="4"/>', next: '<path d="m6 5 10 7-10 7zM19 5v14"/>', prev: '<path d="M18 5 8 12l10 7zM5 5v14"/>', close: '<path d="m6 6 12 12M18 6 6 18"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.1"/>', sound: '<path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>', mute: '<path d="M4 9v6h4l5 4V5L8 9zM17 9.5l5 5M22 9.5l-5 5"/>', today: '<path d="M3 12h2M19 12h2M5 8v8M8 6v12M16 6v12M19 8v8M8 12h8"/>', moves: '<circle cx="12" cy="5" r="2.3"/><path d="M12 9v6M6 10l6-1 6 1M12 15l-4 6M12 15l4 6"/>', chart: '<path d="M5 20v-7M12 20V5M19 20v-10"/>', gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>', swap: '<path d="M4 8h14l-4-4M20 16H6l4 4"/>' };
+  const I = { play: '<path d="M7 4.5v15l12-7.5z" fill="currentColor"/>', pause: '<path d="M8 5v14M16 5v14" stroke-width="4"/>', next: '<path d="m6 5 10 7-10 7zM19 5v14"/>', prev: '<path d="M18 5 8 12l10 7zM5 5v14"/>', close: '<path d="m6 6 12 12M18 6 6 18"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.1"/>', sound: '<path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/>', mute: '<path d="M4 9v6h4l5 4V5L8 9zM17 9.5l5 5M22 9.5l-5 5"/>', today: '<path d="M3 12h2M19 12h2M5 8v8M8 6v12M16 6v12M19 8v8M8 12h8"/>', moves: '<circle cx="12" cy="5" r="2.3"/><path d="M12 9v6M6 10l6-1 6 1M12 15l-4 6M12 15l4 6"/>', chart: '<path d="M5 20v-7M12 20V5M19 20v-10"/>', gear: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/>', food: '<path d="M7 3v7M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 10.5V21M17 21v-7M17 14c-2 0-3-2-3-5.5S15.5 3 17 3z"/>', swap: '<path d="M4 8h14l-4-4M20 16H6l4 4"/>' };
   const ic = n => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
 
   /* ---------- Ekranlar ---------- */
   let tab = 'today', loops = [];
-  const TABS = [['today', 'Bugün', 'today'], ['moves', 'Hareketler', 'moves'], ['progress', 'İlerleme', 'chart'], ['settings', 'Ayarlar', 'gear']];
+  const TABS = [['today', 'Bugün', 'today'], ['food', 'Beslenme', 'food'], ['moves', 'Hareketler', 'moves'], ['progress', 'İlerleme', 'chart'], ['settings', 'Ayarlar', 'gear']];
   const dfmt = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long' });
 
   function describe(b) {
@@ -98,11 +160,34 @@
   const listHTML = b => { const d = describe(b); return `${d.how ? `<p class="how">${d.how}</p>` : ''}<ul class="rows">${d.rows.map(([id, v]) => `<li><button data-ex="${id}"><span>${EX[id].n}</span><b>${v}</b></button></li>`).join('')}</ul>`; };
   const KIND = { warm: 'Isınma', power: 'Kuvvet', metcon: 'Metcon', core: 'Core', cool: 'Soğuma' };
 
+  const done = b => Math.min(1, Math.max(0, (db.goal.start.kg - b.kg) / (db.goal.start.kg - db.goal.kg)));
+
   const V = {
+    food() {
+      const b = budget(), f = db.food[key()] || { m: {}, extra: [], water: 0 }, e = eaten();
+      const head = !b ? `<section class="plate"><div><h1>Beslenme</h1><p>Hedefini gir, günlük kalorin ve proteinin hesaplansın. Öğünleri şimdiden inceleyebilirsin.</p><button class="big" data-goal>Hedef belirle</button></div></section>`
+        : `<section class="plate"><div><p>${b.kcal >= e.kcal ? 'Bugün kalan' : 'Bugün aşılan'}</p><div class="num">${num(Math.abs(b.kcal - e.kcal))}<small>kcal</small></div>
+          <div class="duo"><div><p>Kalori <b>${num(e.kcal)} / ${num(b.kcal)}</b></p><div class="meter"><i style="width:${Math.min(100, e.kcal / b.kcal * 100)}%"></i></div></div><div><p>Protein <b>${e.p} / ${b.p} g</b></p><div class="meter"><i style="width:${Math.min(100, e.p / b.p * 100)}%"></i></div></div></div></div></section>`;
+      return `${head}
+      ${MEALS.map(m => `<section class="band meal"><h2>${m.name}</h2><div class="opts">${m.opts.map(o => `<button data-meal="${m.id}" data-o="${o.id}" aria-pressed="${f.m[m.id] === o.id}"><b>${o.name}</b><span>${o.items.join('<br>')}</span><em>${o.kcal} kcal, ${o.p} g protein</em></button>`).join('')}</div></section>`).join('')}
+      <section class="band"><h2>Planın dışında yediklerin</h2>${f.extra.length ? `<ul class="rows">${f.extra.map((x, i) => `<li><div><span>${esc(x.n)}</span><b>${num(x.kcal)} kcal</b><button class="icon" data-unx="${i}" aria-label="${esc(x.n)} sil">${ic('close')}</button></div></li>`).join('')}</ul>` : ''}
+        <div class="chips">${QUICK.map(([n, k], i) => `<button data-quick="${i}">${n} <small>${k}</small></button>`).join('')}</div>
+        <form id="xf" class="xf"><label for="xn">Ne yedin?<input id="xn" autocomplete="off"></label><label for="xk">kcal<input id="xk" inputmode="numeric" autocomplete="off"></label><label for="xp">Protein (g)<input id="xp" inputmode="numeric" autocomplete="off"></label><button class="btn">Ekle</button></form><p id="xerr" role="alert"></p></section>
+      <section class="band"><h2>Su ve adım</h2><div class="daily"><div><p><b>${f.water}</b>${b ? ` / ${b.water}` : ''} bardak su</p><div class="two"><button class="btn ghost" data-water="-1" aria-label="Bir bardak azalt">−</button><button class="btn" data-water="1" aria-label="Bir bardak ekle">+</button></div></div>
+        ${b ? `<button class="btn ${f.steps ? '' : 'ghost'}" data-steps aria-pressed="${!!f.steps}">${f.steps ? `${num(b.steps)} adım tamam` : `${num(b.steps)} adımı tamamladım`}</button>` : ''}</div></section>
+      <section class="band"><h2>Kurallar</h2><ol class="cues">${RULES.map(x => `<li>${x}</li>`).join('')}</ol>
+      ${b ? `<p class="how">Kalori hedefin kilona göre kendiliğinden güncellenir. Bunlara uyarsan ${dfmt.format(fromKey(db.goal.date))} için hesap ${num(b.eta)} kg veriyor. Vücut birebir uymaz, haftalık tartı yol gösterir.</p>` : ''}
+      <p class="how">Değerler yaklaşıktır. Halsizlik ya da baş dönmesi olursa kaloriyi artır ve doktoruna danış. Böbrek ya da şeker hastalığın varsa bu planı önce doktoruna göster.</p></section>`;
+    },
     today() {
       const d = nextDay(), a = db.active, sh = db.set.short, m = monday(), wk = db.sessions.filter(s => s.at >= +m), cnt = wk.filter(s => !s.extra).length, today = new Date().toDateString();
       const names = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
-      return `<section class="hero">
+      const b = budget(), g = db.goal, e = eaten();
+      const goal = !b ? `<section class="goal"><div><p>Hedef kilonu gir, kalori ve adım planın çıksın.</p><button class="btn" data-goal>Hedef belirle</button></div></section>`
+        : `<section class="goal"><div><h2><span>${num(b.kg)}</span> → <span>${num(g.kg)} kg</span></h2><p class="rt">${b.days} gün kaldı</p>
+          <div class="meter" role="img" aria-label="Hedefin yüzde ${Math.round(done(b) * 100)} kadarı tamam"><i style="width:${Math.max(2, done(b) * 100)}%"></i></div><p>${status(b)}</p>
+          <button class="btn" data-tab="food">Bugün: ${num(e.kcal)} / ${num(b.kcal)} kcal</button></div></section>`;
+      return `${goal}<section class="hero">
         <div class="heroin"><div><p>${db.sessions.some(s => s.plan === PLAN.id) ? 'Sıradaki antrenman' : db.sessions.length ? 'Yeni programın ilk antrenmanı' : 'İlk antrenmanın'}</p><h1>${d.name}</h1><p>${d.sub}</p></div>
         <div class="stage" data-loop="${d.fig}">${Figure.svg(d.fig, .5, EX[d.fig].n)}</div>
         <div class="go"><div class="seg" role="group" aria-label="Süre"><button data-short="0" aria-pressed="${!sh}">Tam, ${estimate(d, false)} dk</button><button data-short="1" aria-pressed="${sh}">Kısa, ${estimate(d, true)} dk</button></div>
@@ -118,11 +203,15 @@
     progress() {
       const s = [...db.sessions].reverse(), lifts = Object.keys(EX).filter(k => EX[k].load && (lastLog(k) || inPlan.has(k))), w = db.weights, lw = w.at(-1);
       const total = s.reduce((t, x) => t + x.secs, 0);
-      const chart = pts => { const v = pts.map(p => p.kg), lo = Math.min(...v) - .5, hi = Math.max(...v) + .5, t0 = pts[0].at, t1 = pts.at(-1).at, xy = pts.map(p => [4 + 92 * (t1 > t0 ? (p.at - t0) / (t1 - t0) : .5), 36 - 32 * (p.kg - lo) / (hi - lo)]); return `<svg class="line" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Kilo değişimi, ${num(v[0])} kilodan ${num(v.at(-1))} kiloya"><polyline points="${xy.map(p => p.join()).join(' ')}"/></svg><p class="ends"><span>${dfmt.format(t0)}, ${num(v[0])} kg</span><span>${dfmt.format(t1)}, ${num(v.at(-1))} kg</span></p>`; };
+      const g = db.goal, line = g ? [g.start, { at: +fromKey(g.date), kg: g.kg }] : [];
+      const chart = pts => { const all = [...pts, ...line], v = pts.map(p => p.kg), a = all.map(p => p.kg), lo = Math.min(...a) - .5, hi = Math.max(...a) + .5, t0 = Math.min(...all.map(p => p.at)), t1 = Math.max(...all.map(p => p.at)), at = p => [3 + 94 * (t1 > t0 ? (p.at - t0) / (t1 - t0) : .5), 36 - 32 * (p.kg - lo) / (hi - lo)], xy = pts.map(at); return `<svg class="line" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label="Kilo değişimi, ${num(v[0])} kilodan ${num(v.at(-1))} kiloya">${g ? `<polyline class="aim" points="${line.map(p => at(p).join()).join(' ')}"/>` : ''}<polyline points="${(xy.length > 1 ? xy : [xy[0], xy[0]]).map(p => p.join()).join(' ')}"/></svg><p class="ends"><span>${dfmt.format(t0)}, ${num((g ? g.start.kg : v[0]))} kg</span><span>${dfmt.format(t1)}${g ? ' hedefi' : ''}, ${num(g ? g.kg : v.at(-1))} kg</span></p>${g ? '<p class="how">Kesik çizgi planın, düz çizgi sen.</p>' : ''}`; };
+      const b = budget(), ws = w.filter(x => x.waist);
+      const wsec = `<section class="band"><h2>Vücut ağırlığı${lw ? `: ${num(lw.kg)} kg` : ''}</h2>${b ? `<p class="how">${status(b)}</p>` : ''}${w.length > 1 || (g && w.length) ? chart(g ? w.filter(x => x.at >= g.start.at - DAY) : w.slice(-30)) : '<p class="how">Haftada bir iki kez, sabah aç karnına tartıl.</p>'}
+      ${ws.length ? `<p><b>Bel ${num(ws.at(-1).waist)} cm</b>${ws.length > 1 ? `, ilk ölçümden bu yana ${num(ws.at(-1).waist - ws[0].waist)} cm` : ''}</p>` : ''}
+      <form id="kg" class="xf w"><label for="kgin">Bugünkü kilon<input id="kgin" inputmode="decimal" autocomplete="off" placeholder="kg"></label><label for="bel">Bel (isteğe bağlı)<input id="bel" inputmode="decimal" autocomplete="off" placeholder="cm"></label><button class="btn">Kaydet</button></form><p id="kgerr" role="alert"></p>
+      <button class="btn ghost" data-goal>${g ? 'Hedefi değiştir' : 'Hedef belirle'}</button></section>`;
       return `<header class="top"><h1>İlerleme</h1><p>${s.length ? `${s.length} antrenman, toplam ${total >= 3600 ? num(total / 3600) + ' saat' : Math.round(total / 60) + ' dakika'}` : 'İlk antrenmanından sonra burası dolmaya başlar.'}</p></header>
-      <section class="band"><h2>Ağırlıklar</h2><ul class="rows">${lifts.map(id => { const l = lastLog(id), best = Math.max(0, ...db.sessions.flatMap(x => (x.log[id] || []).map(q => q.w))); return `<li><button data-ex="${id}"><span>${EX[id].n}<small>${l ? 'Son: ' + l.sets.map(q => `${num(q.w)}×${q.r}`).join(', ') : 'Henüz kayıt yok'}</small></span><b>${best ? num(best) + ' kg' : '–'}</b></button></li>`; }).join('')}</ul></section>
-      <section class="band"><h2>Vücut ağırlığı</h2>${w.length > 1 ? chart(w.slice(-30)) : `<p class="how">${lw ? `Son: ${num(lw.kg)} kg, ${dfmt.format(lw.at)}. Bir ölçüm daha gir, çizgi başlasın.` : 'Haftada bir, sabah aç karnına tartıl.'}</p>`}
-      <form id="kg"><label for="kgin">Bugünkü kilon</label><div class="two"><input id="kgin" inputmode="decimal" autocomplete="off" placeholder="kg" required><button class="btn">Kaydet</button></div><p id="kgerr" role="alert"></p></form></section>
+      ${wsec}<section class="band"><h2>Ağırlıklar</h2><ul class="rows">${lifts.map(id => { const l = lastLog(id), best = Math.max(0, ...db.sessions.flatMap(x => (x.log[id] || []).map(q => q.w))); return `<li><button data-ex="${id}"><span>${EX[id].n}<small>${l ? 'Son: ' + l.sets.map(q => `${num(q.w)}×${q.r}`).join(', ') : 'Henüz kayıt yok'}</small></span><b>${best ? num(best) + ' kg' : '–'}</b></button></li>`; }).join('')}</ul></section>
       <section class="band"><h2>Geçmiş</h2>${s.length ? `<ul class="rows hist">${s.map(x => `<li><div><span>${esc(x.name)}${x.short ? ' (kısa)' : ''}<small>${dfmt.format(x.at)}, ${Math.max(1, Math.round(x.secs / 60))} dk${x.done ? '' : ', yarım'}${x.results.map(r => `, ${esc(r.name)}: ${esc(r.text)}`).join('')}</small></span><button class="icon" data-del="${x.at}" aria-label="Kaydı sil">${ic('close')}</button></div></li>`).join('')}</ul>` : '<p class="how">Henüz kayıt yok.</p>'}</section>`;
     },
     settings: () => { const o = db.set, seg = (k, l, opts) => `<fieldset><legend>${l}</legend><div class="seg">${opts.map(([v, t]) => `<button type="button" data-set="${k}" data-v="${v}" aria-pressed="${o[k] === v}">${t}</button>`).join('')}</div></fieldset>`;
@@ -140,7 +229,7 @@
   }
   const sheet = $('#sheet');
   function open(html, cls = '') { sheet.className = cls; sheet.innerHTML = html; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; scan(); }
-  sheet.addEventListener('close', () => { sheet.innerHTML = ''; scan(); if (P && P.held) { P.held = false; setPause(false); } });
+  sheet.addEventListener('close', () => { if (sheet.open) return; sheet.innerHTML = ''; scan(); if (P && P.held) { P.held = false; setPause(false); } });
   sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); });
   const closeBtn = `<button class="icon x" data-close aria-label="Kapat">${ic('close')}</button>`;
 
@@ -368,6 +457,12 @@
     if ('seen' in d) { db.seen = PLAN.id + PLAN.rev; save(); return show('today', true); }
     if ('close' in d) return sheet.close();
     if (d.q) { P.held = false; sheet.close(); if (d.q === 'save') return finish(false); if (d.q === 'drop') { db.active = null; save(); } else { db.active.total = P.total; db.active.blk = P.blk; save(); } return stop(); }
+    if ('goal' in d) return goalSheet();
+    if (d.meal) { const f = food(); if (f.m[d.meal] === d.o) delete f.m[d.meal]; else f.m[d.meal] = d.o; save(); return show('food', true); }
+    if (d.quick) { const [n, kcal, p] = QUICK[d.quick]; food().extra.push({ n, kcal, p }); save(); return show('food', true); }
+    if (d.unx) { food().extra.splice(+d.unx, 1); save(); return show('food', true); }
+    if (d.water) { const f = food(); f.water = Math.max(0, f.water + +d.water); save(); return show('food', true); }
+    if ('steps' in d) { const f = food(); f.steps = !f.steps; save(); return show('food', true); }
     if (d.lg) { const s = step().log, v = parseFloat($(`#lg-${d.lg}`).value.replace(',', '.')) || 0; return setLog(d.lg, v + d.d * (d.lg === 'w' ? stepOf(s.ex) : 1)); }
     if (d.feel) { P.feel[step().log.ex] = d.feel; $$('[data-feel]').forEach(x => x.setAttribute('aria-pressed', x === b)); db.active.feel = P.feel; return save(); }
     if (d.set) { db.set[d.set] = d.v; save(); return show('settings', true); }
@@ -381,9 +476,22 @@
     if (t.id === 'lg-w' || t.id === 'lg-r') setLog(t.id.slice(3), parseFloat(t.value.replace(',', '.')) || 0);
     if (t.id === 'imp' && t.files[0]) { let raw; try { raw = JSON.parse(await t.files[0].text()); } catch { /* aşağıda bildirilir */ } t.value = ''; if (!Array.isArray(raw?.sessions)) { $('#impmsg').textContent = 'Bu dosya bir yedek dosyası değil.'; return; } if (!confirm('Bu cihazdaki kayıtların yerine yedek yüklensin mi?')) return; db = clean(raw); save(); show('settings', true); $('#impmsg').textContent = `${db.sessions.length} antrenman yüklendi.`; }
   });
-  document.addEventListener('submit', e => { if (e.target.id !== 'kg') return; e.preventDefault(); const v = parseFloat($('#kgin').value.replace(',', '.')); if (!(v >= 30 && v <= 300)) { $('#kgerr').textContent = '30 ile 300 arasında bir kilo yaz.'; return; } const t = new Date().toDateString(); db.weights = [...db.weights.filter(x => new Date(x.at).toDateString() !== t), { at: Date.now(), kg: v }]; save(); show('progress', true); });
+  document.addEventListener('submit', e => {
+    e.preventDefault(); const val = id => parseFloat($(id).value.replace(',', '.'));
+    if (e.target.id === 'goal') return saveGoal();
+    if (e.target.id === 'xf') {
+      const k = val('#xk'), p = val('#xp') || 0; if (!(k > 0 && k < 5000 && p >= 0 && p < 500)) { $('#xerr').textContent = 'Kaloriyi yaz. Bilmiyorsan paketin arkasına bak ya da yaklaşık gir.'; return; }
+      food().extra.push({ n: $('#xn').value.trim() || 'Diğer', kcal: Math.round(k), p: Math.round(p) }); save(); return show('food', true);
+    }
+    if (e.target.id !== 'kg') return;
+    const v = val('#kgin'), bel = val('#bel');
+    if (!(v >= 30 && v <= 300)) { $('#kgerr').textContent = '30 ile 300 arasında bir kilo yaz.'; return; }
+    if (bel && !(bel >= 40 && bel <= 200)) { $('#kgerr').textContent = 'Bel ölçünü santimetre olarak yaz.'; return; }
+    addWeight(v, bel); show('progress', true);
+  });
   document.addEventListener('keydown', e => { if (!P || P.done || sheet.open || /INPUT|SELECT|BUTTON/.test(e.target.tagName)) return; if (e.code === 'Space') { e.preventDefault(); act.stage(); } if (e.key === 'Enter') act.done(); if (e.key === 'ArrowRight') act.skip(); if (e.key === 'ArrowLeft') act.prev(); });
 
+  let shown = key(); document.addEventListener('visibilitychange', () => { if (!document.hidden && !P && !sheet.open && shown !== key()) { shown = key(); show(tab, true); } });
   show(); requestAnimationFrame(frame);
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     // yeni sürüm hazır olunca yenile; antrenman sürüyorsa bitmesini bekle
