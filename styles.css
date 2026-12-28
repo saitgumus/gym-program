@@ -41,7 +41,7 @@ button{background:none;border:0;cursor:pointer;touch-action:manipulation;-webkit
 .week .now{color:var(--ink);font-weight:700}.week .now span{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
 .days button{display:grid;grid-template-columns:72px 1fr auto;gap:14px;align-items:center;width:100%;padding:10px 0;text-align:left;border-top:1px solid var(--line)}
 .days .fig,.lib .fig{background:var(--red);border-radius:14px}.days .fig{height:68px;padding:4px}
-.days button:last-child .fig{background:var(--green)}
+.days .ex .fig{background:var(--green)}
 .days b{font-size:18px}.days i{font-style:normal;color:var(--soft);white-space:nowrap}
 .hint,.how{color:var(--soft)}.hint{margin-top:16px;font-size:15px}
 .lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:20px 14px}
