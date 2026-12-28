@@ -1,120 +1,39 @@
-# CrossFit Yağ Yakma Programı - Web Sayfası
+# Antrenman eşim
 
-Bu proje, kişiye özel CrossFit yağ yakma programınızı modern ve responsive bir web sayfası olarak sunar.
+4 günlük CrossFit programını adım adım yürüten kişisel antrenman uygulaması. Telefonda çalışır, ana ekrana eklenir, internet çekmese de açılır.
 
-## Özellikler
+## Neler yapar
 
-- ✅ Modern ve sade tasarım
-- ✅ Tamamen responsive (mobil, tablet, desktop uyumlu)
-- ✅ Her hareket için görseller
-- ✅ Renk kodlu günlük program
-- ✅ Kolay okunabilir ve takip edilebilir yapı
-- ✅ Print-friendly (yazdırma için optimize edilmiş)
+- **Hareketi gösterir:** Her hareketin animasyonu, üç ipucu ve sık yapılan hatası var.
+- **Sayar:** Koç tekrarları animasyonla aynı tempoda sesli sayar. İstersen kendin dokunarak sayarsın.
+- **Süre tutar:** Dinlenme, EMOM, AMRAP, aralıklı çalışma ve chipper için ayrı sayaç.
+- **Hatırlar:** Kaldırdığın ağırlığı kaydeder, bir sonraki sefer için hedef önerir.
+- **Uyum sağlar:** Vaktin azsa kısa sürüm, alet doluysa yerine başka hareket.
 
-## 🌐 GitHub Pages ile Yayınlama
+Ekran rengi ne yapacağını söyler: sarı ısınma, kırmızı çalışma, mavi dinlenme, yeşil soğuma.
 
-Proje GitHub Pages için hazırlanmıştır. Yayınlamak için:
+## Çalıştırma
 
-### Adımlar:
+`index.html` dosyasını tarayıcıda aç. Çevrimdışı modu denemek için yerel sunucu gerekir:
 
-1. **GitHub Repository'sine Push Edin**
-   ```bash
-   git add .
-   git commit -m "GitHub Pages için hazırlandı"
-   git push origin main
-   ```
-
-2. **GitHub Pages'i Aktifleştirin**
-   - GitHub repository'nize gidin
-   - **Settings** > **Pages** bölümüne gidin
-   - **Source** altında **GitHub Actions** seçeneğini seçin
-   - Veya **Deploy from a branch** seçip **main** branch'ini seçin
-
-3. **Otomatik Deploy**
-   - `.github/workflows/deploy.yml` dosyası sayesinde her `main` branch'ine push yaptığınızda otomatik olarak deploy edilecektir
-   - İlk deploy 1-2 dakika sürebilir
-   - Deploy tamamlandıktan sonra siteniz `https://[kullanıcı-adınız].github.io/gym-program` adresinde yayında olacaktır
-
-### Not:
-- Repository adınız `gym-program` ise URL: `https://[kullanıcı-adınız].github.io/gym-program`
-- Repository adınız kullanıcı adınızla aynıysa (örn: `saitgumus.github.io`), URL: `https://[kullanıcı-adınız].github.io`
-
-## Nasıl Görüntülenir?
-
-### Yöntem 1: Doğrudan Tarayıcıda Açma
-1. `index.html` dosyasına çift tıklayın
-2. Dosya varsayılan tarayıcınızda açılacaktır
-
-### Yöntem 2: Terminal'den Açma (macOS)
 ```bash
-open index.html
-```
-
-### Yöntem 3: Yerel Sunucu ile (Önerilen)
-```bash
-# Python 3 ile
 python3 -m http.server 8000
-
-# Ardından tarayıcınızda açın: http://localhost:8000
 ```
 
-## Dosya Yapısı
+`main` dalına gelen her değişiklik GitHub Actions ile GitHub Pages'e yayınlanır (Settings > Pages > Source: GitHub Actions).
 
-```
-gym-program/
-├── index.html                    # Ana HTML dosyası
-├── styles.css                    # Stil dosyası (CSS)
-├── gym-program.md                # Orijinal program (Markdown)
-├── README.md                     # Bu dosya
-├── .nojekyll                     # Jekyll'i devre dışı bırakır
-└── .github/
-    └── workflows/
-        └── deploy.yml            # GitHub Pages deploy workflow'u
-```
+Telefona kurmak için siteyi aç, tarayıcı menüsünden **Ana ekrana ekle** de.
 
-## Responsive Tasarım
+## Dosyalar
 
-- **Desktop (1200px+)**: 3 sütunlu kart düzeni
-- **Tablet (768px-1199px)**: 2 sütunlu kart düzeni
-- **Mobil (< 768px)**: Tek sütun, tam genişlik
+| Dosya | İçerik |
+| --- | --- |
+| `js/program.js` | Hareketler, günler, set ve tekrarlar. Programı değiştirmek için burayı düzenle. |
+| `js/figure.js` | Hareket animasyonları |
+| `js/app.js` | Ekranlar, sayaçlar, koç sesi, kayıt |
+| `sw.js` | Çevrimdışı önbellek |
+| `gym-program.md` | Programın ilk metni |
 
-## Görseller
+Kayıtlar yalnızca o cihazın tarayıcısında durur. Ayarlar > Yedek bölümünden indirebilirsin.
 
-Görseller Unsplash'tan otomatik olarak yüklenmektedir. Internet bağlantısı gereklidir.
-
-## Özelleştirme
-
-### Renkleri Değiştirme
-`styles.css` dosyasındaki `:root` bölümünden renkleri özelleştirebilirsiniz:
-
-```css
-:root {
-    --primary-color: #2563eb;  /* Ana renk */
-    --accent-color: #f59e0b;   /* Vurgu rengi */
-    --success-color: #10b981;  /* Başarı rengi */
-    /* ... */
-}
-```
-
-### Görselleri Değiştirme
-`index.html` dosyasındaki `<img src="...">` etiketlerinden görselleri değiştirebilirsiniz.
-
-## Yazdırma
-
-Sayfa yazdırma için optimize edilmiştir. Tarayıcınızdan `Dosya > Yazdır` veya `Ctrl/Cmd + P` ile yazdırabilirsiniz.
-
-## Tarayıcı Desteği
-
-- ✅ Chrome/Edge (önerilen)
-- ✅ Safari
-- ✅ Firefox
-- ✅ Opera
-
-## Lisans
-
-Bu program kişiye özeldir ve profesyonel bir antrenör tarafından hazırlanmıştır.
-
----
-
-💪 **Başarılar dileriz!**
-
+Yazı tipi: Archivo (SIL Open Font License, `fonts/OFL.txt`).
